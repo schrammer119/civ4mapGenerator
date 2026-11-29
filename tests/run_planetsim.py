@@ -395,21 +395,21 @@ print(
 print("Biome Name               Actual    Target    Status")
 print("-" * 55)
 
-# Define target percentages for earth-like biomes
+# RFC 8-category land shares split across biomes (category totals match RFC)
 biome_targets = {
-    "hot_desert": 16.8,  # tropical/subtropical sandy deserts
-    "tropical_jungle": 7.2,  # tropical moist broadleaf forests
-    "temperate_forest": 6.5,  # temperate broadleaf & mixed forests
-    "taiga": 14.1,  # boreal (coniferous) forests
-    "tundra": 9.2,  # arctic/alpine tundra
-    "savanna": 15.8,  # tropical & subtropical grasslands/savannas
-    "steppe": 9.1,  # temperate grassland steppes + former cold deserts
-    "temperate_grassland": 3.9,  # temperate grasslands (other)
-    "mediterranean": 1.2,  # Mediterranean shrublands & woodlands
-    "coastal_rainforest": 3.8,  # temperate coastal rainforests
-    "woodland_savanna": 1.8,  # tropical dry broadleaf woodlands
-    "dry_conifer_forest": 3.0,  # montane/dry conifer forests
-    "polar_desert": 7.6,  # polar ice caps & cold deserts
+    "hot_desert": 18.0,  # RFC desert
+    "tropical_jungle": 8.6,  # RFC grassland_forest
+    "temperate_forest": 7.7,  # RFC grassland_forest
+    "taiga": 4.6,  # RFC tundra_forest
+    "tundra": 5.6,  # RFC tundra
+    "savanna": 12.2,  # RFC plains
+    "steppe": 7.1,  # RFC plains
+    "temperate_grassland": 15.5,  # RFC grassland
+    "mediterranean": 1.5,  # RFC plains_forest
+    "coastal_rainforest": 4.5,  # RFC grassland_forest
+    "woodland_savanna": 2.2,  # RFC plains_forest
+    "dry_conifer_forest": 3.7,  # RFC plains_forest
+    "polar_desert": 8.8,  # RFC snow
 }
 # Total: 100.0%
 

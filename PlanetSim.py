@@ -349,6 +349,10 @@ class MapConfig:
         # --- Temperature ---
         self.minimum_temp = -32.0  # Base temperature at the poles (Celsius).
         self.maximum_temp = 35.0  # Base temperature at the equator (Celsius).
+        self.land_temperature_gamma = 1.0  # Warms land temperature percentiles so cold biomes sit closer to the poles.
+        self.land_rainfall_gamma = (
+            0.9  # Below 1 lifts dry land percentiles so steppe and desert shift wetter.
+        )
         self.max_water_temp_c = 29.0  # Maximum possible ocean temperature.
         self.min_water_temp_c = (
             -2.0
@@ -4437,6 +4441,20 @@ class ClimateMap:
 
         # Apply diagonal ballooning to spread distribution
         self._apply_diagonal_ballooning(calibration_factor=3.5)
+        self._apply_land_temperature_gamma(self.map_config.land_temperature_gamma)
+        self._apply_land_rainfall_gamma(self.map_config.land_rainfall_gamma)
+
+    def _apply_land_temperature_gamma(self, gamma):
+        """Warm land temperature percentiles so cold biomes sit closer to the poles."""
+        for tile_idx in xrange(self.map_config.num_plots):
+            if self.elevation_map.plot_types[tile_idx] != PlotTypes.PLOT_OCEAN:
+                self.temperature_percentiles[tile_idx] **= gamma
+
+    def _apply_land_rainfall_gamma(self, gamma):
+        """Shift land rainfall percentiles so dry biomes give way to wetter ones."""
+        for tile_idx in xrange(self.map_config.num_plots):
+            if self.elevation_map.plot_types[tile_idx] != PlotTypes.PLOT_OCEAN:
+                self.rainfall_percentiles[tile_idx] **= gamma
 
     @profile
     def generate_temperature_map(self):
@@ -9225,8 +9243,8 @@ class TerrainMap:
             "hot_desert": {
                 "terrain": "TERRAIN_DESERT",
                 "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
-                "temp_range": (0.35, 1.00),
-                "precip_range": (0.00, 0.45),
+                "temp_range": (0.29, 1.00),
+                "precip_range": (0.00, 0.51),
                 "base_weight": 1.0,
                 "scoring_factors": {
                     "plot_flat": 0.2,
@@ -9242,8 +9260,8 @@ class TerrainMap:
             "steppe": {
                 "terrain": "TERRAIN_PLAINS",
                 "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
-                "temp_range": (0.10, 0.45),
-                "precip_range": (0.00, 0.30),
+                "temp_range": (0.04, 0.33),
+                "precip_range": (0.00, 0.28),
                 "base_weight": 1.0,
                 "scoring_factors": {
                     "plot_flat": 0.5,
@@ -9258,8 +9276,8 @@ class TerrainMap:
             "savanna": {
                 "terrain": "TERRAIN_PLAINS",
                 "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
-                "temp_range": (0.60, 1.00),
-                "precip_range": (0.25, 0.80),
+                "temp_range": (0.66, 1.00),
+                "precip_range": (0.40, 0.90),
                 "base_weight": 1.0,
                 "scoring_factors": {
                     "plot_flat": 0.4,
@@ -9305,8 +9323,8 @@ class TerrainMap:
                         "cluster_factor": 0.8,
                     },
                 },
-                "temp_range": (0.35, 0.65),
-                "precip_range": (0.30, 0.65),
+                "temp_range": (0.18, 0.59),
+                "precip_range": (0.25, 0.55),
                 "base_weight": 1.0,
                 "scoring_factors": {
                     "plot_flat": 0.1,
@@ -9346,9 +9364,9 @@ class TerrainMap:
             "temperate_grassland": {
                 "terrain": "TERRAIN_GRASS",
                 "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
-                "temp_range": (0.40, 0.70),
-                "precip_range": (0.45, 0.75),  # Narrow sweet spot
-                "base_weight": 0.8,  # Rare biome
+                "temp_range": (0.18, 0.82),
+                "precip_range": (0.42, 0.84),  # Narrow sweet spot
+                "base_weight": 1.0,  # Rare biome
                 "scoring_factors": {
                     "plot_flat": 0.6,
                     "plot_hills": 0.0,
@@ -9369,8 +9387,8 @@ class TerrainMap:
                         "cluster_factor": 0.9,
                     },
                 },
-                "temp_range": (0.40, 0.85),
-                "precip_range": (0.70, 1.00),
+                "temp_range": (0.37, 0.85),
+                "precip_range": (0.78, 1.00),
                 "base_weight": 1.0,
                 "scoring_factors": {
                     "plot_flat": 0.2,
@@ -9392,8 +9410,8 @@ class TerrainMap:
                         "cluster_factor": 0.95,
                     },
                 },
-                "temp_range": (0.30, 0.60),
-                "precip_range": (0.75, 1.00),
+                "temp_range": (0.18, 0.54),
+                "precip_range": (0.84, 1.00),
                 "base_weight": 1.0,
                 "scoring_factors": {
                     "plot_flat": 0.1,
@@ -9431,8 +9449,8 @@ class TerrainMap:
             "tundra": {
                 "terrain": "TERRAIN_TUNDRA",
                 "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
-                "temp_range": (0.04, 0.20),
-                "precip_range": (0.00, 0.30),
+                "temp_range": (0.04, 0.14),
+                "precip_range": (0.00, 0.40),
                 "base_weight": 1.0,
                 "scoring_factors": {
                     "plot_flat": 0.3,
@@ -9454,8 +9472,8 @@ class TerrainMap:
                         "cluster_factor": 0.8,
                     },
                 },
-                "temp_range": (0.04, 0.45),
-                "precip_range": (0.20, 1.00),
+                "temp_range": (0.04, 0.18),
+                "precip_range": (0.25, 1.00),
                 "base_weight": 1.0,
                 "scoring_factors": {
                     "plot_flat": 0.2,
@@ -9471,7 +9489,7 @@ class TerrainMap:
             "polar_desert": {
                 "terrain": "TERRAIN_SNOW",
                 "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
-                "temp_range": (0.00, 0.08),
+                "temp_range": (0.00, 0.07),
                 "precip_range": (0.00, 1.00),
                 "base_weight": 1.0,
                 "scoring_factors": {
