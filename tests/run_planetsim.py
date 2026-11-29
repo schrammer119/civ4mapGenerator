@@ -216,7 +216,7 @@ def run_starting_plot_smoke_check(game_context, map_config, elevation_map, terra
     return True, "start plots assigned with unique, separated land starts"
 
 
-# seed = 5347073887270499140
+# seed = 5682890687421585954
 seed = random.randrange(sys.maxsize)
 random.seed(seed)
 print(f"Using random seed {seed}")
@@ -236,6 +236,7 @@ map_ctx = game_context.getMap()
 
 # Initialize shared MapConfig instance
 map_config = MapConfig(game_context, map_ctx)
+map_config.enable_pangaea_breaker = True  # harness override; shipped default is Off
 
 # Initialize the elevation map with shared constants
 elevation_map = ElevationMap(map_config)
@@ -526,7 +527,7 @@ if ARGS.show:
     )
 
     fig, ax = plt.subplots()
-    p = ax.imshow(z, origin="lower", cmap=mpl.climate_map.tab20)
+    p = ax.imshow(z, origin="lower", cmap=mpl.colormaps["tab20"])
     ax.quiver(U, V)
     ax.plot(
         [x["x_centroid"] for x in elevation_map.seed_list],
@@ -548,7 +549,7 @@ if ARGS.show:
     Z1 = np.array(elevation_map.elevation_base_map).reshape(
         map_config.num_plots_y, map_config.num_plots_x
     )
-    p1 = axs[0, 0].imshow(Z1, origin="lower", cmap=mpl.climate_map.terrain)
+    p1 = axs[0, 0].imshow(Z1, origin="lower", cmap=mpl.colormaps["terrain"])
     axs[0, 0].set_title("Base Elevation (Plate Density)")
     fig.colorbar(p1, ax=axs[0, 0])
 
@@ -556,7 +557,7 @@ if ARGS.show:
     Z2 = np.array(elevation_map.elevation_vel_map).reshape(
         map_config.num_plots_y, map_config.num_plots_x
     )
-    p2 = axs[0, 1].imshow(Z2, origin="lower", cmap=mpl.climate_map.terrain)
+    p2 = axs[0, 1].imshow(Z2, origin="lower", cmap=mpl.colormaps["terrain"])
     axs[0, 1].set_title("Velocity Elevation")
     fig.colorbar(p2, ax=axs[0, 1])
 
@@ -564,7 +565,7 @@ if ARGS.show:
     Z3 = np.array(elevation_map.elevation_buoy_map).reshape(
         map_config.num_plots_y, map_config.num_plots_x
     )
-    p3 = axs[1, 0].imshow(Z3, origin="lower", cmap=mpl.climate_map.terrain)
+    p3 = axs[1, 0].imshow(Z3, origin="lower", cmap=mpl.colormaps["terrain"])
     axs[1, 0].set_title("Buoyancy Elevation")
     fig.colorbar(p3, ax=axs[1, 0])
 
@@ -572,7 +573,7 @@ if ARGS.show:
     z4 = np.array(elevation_map.elevation_prel_map).reshape(
         map_config.num_plots_y, map_config.num_plots_x
     )
-    p4 = axs[1, 1].imshow(z4, origin="lower", cmap=mpl.climate_map.terrain)
+    p4 = axs[1, 1].imshow(z4, origin="lower", cmap=mpl.colormaps["terrain"])
     axs[1, 1].set_title("Preliminary Elevation")
     fig.colorbar(p4, ax=axs[1, 1])
 
@@ -585,7 +586,7 @@ if ARGS.show:
     z4 = np.array(elevation_map.elevation_prel_map).reshape(
         map_config.num_plots_y, map_config.num_plots_x
     )
-    p4 = axs2[0, 0].imshow(z4, origin="lower", cmap=mpl.climate_map.terrain)
+    p4 = axs2[0, 0].imshow(z4, origin="lower", cmap=mpl.colormaps["terrain"])
     axs2[0, 0].set_title("Preliminary Elevation")
     fig2.colorbar(p4, ax=axs2[0, 0])
 
@@ -593,7 +594,7 @@ if ARGS.show:
     Z5 = np.array(elevation_map.elevation_boundary_map).reshape(
         map_config.num_plots_y, map_config.num_plots_x
     )
-    p5 = axs2[0, 1].imshow(Z5, origin="lower", cmap=mpl.climate_map.terrain)
+    p5 = axs2[0, 1].imshow(Z5, origin="lower", cmap=mpl.colormaps["terrain"])
     axs2[0, 1].set_title("Boundary Elevation")
     fig2.colorbar(p5, ax=axs2[0, 1])
 
@@ -601,7 +602,7 @@ if ARGS.show:
     Z6 = np.array(elevation_map.prominence_map).reshape(
         map_config.num_plots_y, map_config.num_plots_x
     )
-    p6 = axs2[1, 0].imshow(Z6, origin="lower", cmap=mpl.climate_map.terrain)
+    p6 = axs2[1, 0].imshow(Z6, origin="lower", cmap=mpl.colormaps["terrain"])
     axs2[1, 0].set_title("Prominence Map")
     fig2.colorbar(p6, ax=axs2[1, 0])
 
@@ -609,7 +610,7 @@ if ARGS.show:
     Z7 = np.array(elevation_map.elevation_map).reshape(
         map_config.num_plots_y, map_config.num_plots_x
     )
-    p7 = axs2[1, 1].imshow(Z7, origin="lower", cmap=mpl.climate_map.terrain)
+    p7 = axs2[1, 1].imshow(Z7, origin="lower", cmap=mpl.colormaps["terrain"])
     axs2[1, 1].set_title("Final Elevation")
     fig2.colorbar(p7, ax=axs2[1, 1])
 
@@ -692,7 +693,7 @@ if ARGS.show:
     ax2.imshow(landform_colors, origin="lower", cmap="gray", alpha=0.4, vmin=0, vmax=1)
 
     # Overlay temperature data with transparency
-    p2 = ax2.imshow(z_temp, origin="lower", cmap=mpl.climate_map.coolwarm, alpha=0.8)
+    p2 = ax2.imshow(z_temp, origin="lower", cmap=mpl.colormaps["coolwarm"], alpha=0.8)
 
     # Add contour lines to show land boundaries
     ax2.contour(
@@ -749,7 +750,7 @@ if ARGS.show:
     # Plot 4: Rainfall Map with Landforms (bottom-right)
     # Overlay rainfall data with transparency
     p4 = ax4.imshow(
-        z_rain, origin="lower", cmap=mpl.climate_map.Blues, alpha=0.8, clim=(0.0, 1.0)
+        z_rain, origin="lower", cmap=mpl.colormaps["Blues"], alpha=0.8, clim=(0.0, 1.0)
     )
 
     # Add contour lines to show land boundaries
@@ -807,7 +808,7 @@ if ARGS.show:
     )
 
     fig, ax = plt.subplots()
-    p = ax.imshow(z, origin="lower", cmap=mpl.climate_map.gist_ncar)
+    p = ax.imshow(z, origin="lower", cmap=mpl.colormaps["gist_ncar"])
 
     # Create color array for arrows based on watershed IDs
     arrow_colors = np.full(
@@ -834,7 +835,7 @@ if ARGS.show:
         flow_u,
         flow_v,
         arrow_colors,
-        cmap=mpl.climate_map.gist_ncar,
+        cmap=mpl.colormaps["gist_ncar"],
         scale_units="xy",
         scale=1,
         width=0.002,
@@ -1364,8 +1365,8 @@ if ARGS.show:
         # Forest subtypes - placeholder for future subtype map
         # For now, check if subtype map exists, otherwise default to broadleaf
         if (
-            hasattr(terrain_map, "feature_subtype_map")
-            and terrain_map.features.feature_subtype_map is not None
+            hasattr(terrain_map, "features")
+            and getattr(terrain_map.features, "feature_subtype_map", None) is not None
         ):
             # Group forests by subtype
             broadleaf_forests = []
@@ -1565,8 +1566,8 @@ if ARGS.show:
     # Handle forest subtypes in legend
     if forest:
         if (
-            hasattr(terrain_map, "forest_subtype_map")
-            and terrain_map.forest_subtype_map is not None
+            hasattr(terrain_map, "features")
+            and getattr(terrain_map.features, "feature_subtype_map", None) is not None
         ):
             # Add legend entries for present subtypes
             # Broadleaf or default

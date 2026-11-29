@@ -61,7 +61,7 @@ class CallbackTests(unittest.TestCase):
         self.assertEqual(
             "Civilization-aware", PlanetSim.getCustomMapOptionDescAt((2, 1))
         )
-        self.assertEqual(1, PlanetSim.getCustomMapOptionDefault((0,)))
+        self.assertEqual(0, PlanetSim.getCustomMapOptionDefault((0,)))
         self.assertFalse(PlanetSim.isRandomCustomMapOption((0,)))
         self.assertEqual("", PlanetSim.getCustomMapOptionName((99,)))
         self.assertEqual(0, PlanetSim.getNumCustomMapOptionValues((99,)))

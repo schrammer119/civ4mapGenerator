@@ -42,8 +42,8 @@ class MapConfigUtilityTests(unittest.TestCase):
         map_config.map = OptionMap([True, 99, "1"])
         map_config._initialize_custom_options()
 
-        self.assertEqual([1, 1, 1], map_config.custom_map_options)
-        self.assertTrue(map_config.enable_pangaea_breaker)
+        self.assertEqual([0, 1, 1], map_config.custom_map_options)
+        self.assertFalse(map_config.enable_pangaea_breaker)
         self.assertEqual(1.0, map_config.resource_quantity_multiplier)
 
     def test_custom_map_options_default_when_map_api_is_unavailable(self):
@@ -54,8 +54,8 @@ class MapConfigUtilityTests(unittest.TestCase):
         map_config.map = LegacyMap()
         map_config._initialize_custom_options()
 
-        self.assertEqual([1, 1, 1], map_config.custom_map_options)
-        self.assertTrue(map_config.enable_pangaea_breaker)
+        self.assertEqual([0, 1, 1], map_config.custom_map_options)
+        self.assertFalse(map_config.enable_pangaea_breaker)
         self.assertEqual(1.0, map_config.resource_quantity_multiplier)
 
     def test_coordinate_index_round_trip(self):

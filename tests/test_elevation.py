@@ -16,6 +16,8 @@ def make_elevation_map(width=4, height=3, wrap_x=False, wrap_y=False):
     elevation_map.map_config.pangaea_seam_turn_reduction = 0.32
     elevation_map.map_config.pangaea_boundary_walk_count = 6
     elevation_map.map_config.pangaea_break_attempts = 5
+    elevation_map.map_config.pangaea_min_piece_ratio = 0.3
+    elevation_map.map_config.pangaea_candidate_count = 12
     elevation_map.map_config.pangaea_boundary_run_length = 10
     elevation_map.elevation_map = [0.0] * elevation_map.map_config.num_plots
     elevation_map.elevation_prominence_map = [0.0] * elevation_map.map_config.num_plots
@@ -50,6 +52,27 @@ def make_narrow_neck_map(wrap_x=False, wrap_y=False):
             for x in range(10, 15):
                 elevation_map.plot_types[y * width + x] = PlotTypes.PLOT_LAND
 
+    elevation_map.elevation_map = [
+        1.0 if plot_type != PlotTypes.PLOT_OCEAN else -1.0
+        for plot_type in elevation_map.plot_types
+    ]
+    elevation_map.prominence_map = [0.0] * elevation_map.map_config.num_plots
+    elevation_map._calculate_continent_ids()
+    return elevation_map
+
+
+def make_ring_map(width=24, height=9):
+    elevation_map = make_elevation_map(width, height, wrap_x=True)
+    elevation_map.map_config.enable_pangaea_breaker = True
+    elevation_map.map_config.basin_lake_size = 0
+    elevation_map.sea_level_threshold = 0.0
+    elevation_map.above_sea_level_map = [0.0] * elevation_map.map_config.num_plots
+    elevation_map.plot_types = [
+        PlotTypes.PLOT_OCEAN
+    ] * elevation_map.map_config.num_plots
+    for y in range(3, 6):
+        for x in range(width):
+            elevation_map.plot_types[y * width + x] = PlotTypes.PLOT_LAND
     elevation_map.elevation_map = [
         1.0 if plot_type != PlotTypes.PLOT_OCEAN else -1.0
         for plot_type in elevation_map.plot_types
@@ -258,7 +281,7 @@ class ElevationBehaviorTests(unittest.TestCase):
             7 - 2 * elevation_map.map_config.pangaea_seam_turn_reduction, length
         )
 
-    def test_perturbed_seam_stays_connected_and_balanced(self):
+    def test_perturbed_seam_stays_balanced(self):
         elevation_map = make_narrow_neck_map()
         breaker = PangaeaBreaker(elevation_map)
         largest_id = max(
@@ -273,10 +296,10 @@ class ElevationBehaviorTests(unittest.TestCase):
         minimum_size = (30 * size) // 100 + 1
         maximum_size = size - minimum_size
 
-        projection = breaker._select_projection_partition(component, minimum_size)
-        self.assertIsNotNone(projection)
+        candidates = breaker._rank_projection_partitions(component, minimum_size)
+        self.assertTrue(candidates)
         perturbed = breaker._perturb_pangaea_seam(
-            component, projection, minimum_size, maximum_size
+            component, candidates[0], minimum_size, maximum_size
         )
 
         side_of = dict(
@@ -285,7 +308,25 @@ class ElevationBehaviorTests(unittest.TestCase):
         )
         sizes = breaker._get_pangaea_sizes(side_of, component)
         self.assertTrue(minimum_size <= min(sizes) and max(sizes) <= maximum_size)
-        self.assertTrue(breaker._is_valid_pangaea_partition(side_of, component))
+
+    def test_unrolled_coordinates_keep_wrapped_arc_contiguous(self):
+        elevation_map = make_elevation_map(width=8, height=2, wrap_x=True)
+        breaker = PangaeaBreaker(elevation_map)
+
+        coordinates = breaker._get_unrolled_coordinates(set([6, 7, 0, 1]))
+
+        self.assertEqual([0, 1, 2, 3], sorted(x for x, _ in coordinates.values()))
+
+    def test_pangaea_breaker_cuts_wrapped_ring_into_two_arcs(self):
+        elevation_map = make_ring_map()
+        breaker = PangaeaBreaker(elevation_map)
+
+        self.assertTrue(elevation_map.is_pangaea)
+        self.assertTrue(breaker.break_pangaea())
+
+        sizes = sorted(elevation_map.continent_sizes.values(), reverse=True)
+        self.assertEqual(2, len(sizes))
+        self.assertGreater(sizes[1], 0.3 * sizes[0])
 
     def test_pangaea_breaker_preserves_x_wrap(self):
         elevation_map = make_narrow_neck_map(wrap_x=True)

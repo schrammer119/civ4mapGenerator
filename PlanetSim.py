@@ -32,11 +32,10 @@ STARTING_YIELD_TYPES = (
 )
 
 CUSTOM_MAP_OPTIONS = (
-    ("Pangaea breaker:", ("Off", "On"), 1),
+    ("Pangaea breaker:", ("Off", "On"), 0),
     ("Resource abundance:", ("Sparse", "Standard", "Abundant"), 1),
     ("Starting locations:", ("Standard", "Civilization-aware"), 1),
 )
-RESOURCE_ABUNDANCE_MULTIPLIERS = (0.75, 1.0, 1.25)
 
 # Global map instances - shared across all generation functions
 game_context = None
@@ -178,6 +177,8 @@ class MapConfig:
         self.pangaea_boundary_walk_count = 6
         self.pangaea_boundary_run_length = 10
         self.pangaea_break_attempts = 5
+        self.pangaea_min_piece_ratio = 0.3
+        self.pangaea_candidate_count = 12
 
         # --- Initialize Parameter Groups ---
         self._initialize_civ_settings()
@@ -204,6 +205,7 @@ class MapConfig:
 
     def _initialize_custom_options(self):
         """Read and validate selected values for the script's custom options."""
+        self.resource_abundance_multipliers = (0.75, 1.0, 1.25)
         self.custom_map_options = []
         for option_id, option in enumerate(CUSTOM_MAP_OPTIONS):
             default_value = option[2]
@@ -216,7 +218,7 @@ class MapConfig:
             self.custom_map_options.append(value)
 
         self.enable_pangaea_breaker = bool(self.custom_map_options[0])
-        self.resource_quantity_multiplier = RESOURCE_ABUNDANCE_MULTIPLIERS[
+        self.resource_quantity_multiplier = self.resource_abundance_multipliers[
             self.custom_map_options[1]
         ]
 
@@ -307,6 +309,9 @@ class MapConfig:
         self.hotspot_factor = 0.3  # Height/intensity of hotspot volcanic eruptions.
         self.max_influence_distance_hotspot = (
             0.4  # Max distance (% of map size) a hotspot can influence plate motion.
+        )
+        self.hotspot_edge_image_weight = (
+            0.8  # Strength of mirrored plumes beyond non-wrapped map edges.
         )
 
         # --- Erosion ---
@@ -1891,6 +1896,7 @@ class ElevationMap:
             min(self.map_config.num_plots_x, self.map_config.num_plots_y)
             * self.map_config.max_influence_distance_hotspot
         )
+        plume_sources = self._get_hotspot_plume_sources()
 
         for plot_index in xrange(self.map_config.num_plots):
             continent_id = self.plate_id[plot_index]
@@ -1900,10 +1906,8 @@ class ElevationMap:
             x = plot_index % self.map_config.num_plots_x
             y = plot_index // self.map_config.num_plots_x
 
-            for plume in self.plume_list:
-                dx, dy = self.map_config.get_wrapped_distance(
-                    x, y, plume["x"], plume["y"]
-                )
+            for plume_x, plume_y, source_weight in plume_sources:
+                dx, dy = self.map_config.get_wrapped_distance(x, y, plume_x, plume_y)
                 distance_squared = dx * dx + dy * dy
 
                 # Limit influence distance to prevent edge effects
@@ -1913,7 +1917,7 @@ class ElevationMap:
                 if distance_squared > 0:
                     distance = math.sqrt(distance_squared)
                     # Realistic force falloff
-                    force_magnitude = 1.0 / (1 + distance_squared * 0.01)
+                    force_magnitude = source_weight / (1 + distance_squared * 0.01)
                     force_x = force_magnitude * dx / distance
                     force_y = force_magnitude * dy / distance
 
@@ -1929,6 +1933,30 @@ class ElevationMap:
                         self.dx_centroid[plot_index] * force_y
                         - self.dy_centroid[plot_index] * force_x
                     ) * moment_factor
+
+    def _get_hotspot_plume_sources(self):
+        """Return (x, y, weight) for each plume plus mirrored images beyond non-wrapped edges."""
+        sources = []
+        for plume in self.plume_list:
+            x_positions = self._get_mirrored_positions(
+                plume["x"], self.map_config.num_plots_x, self.map_config.wrap_x
+            )
+            y_positions = self._get_mirrored_positions(
+                plume["y"], self.map_config.num_plots_y, self.map_config.wrap_y
+            )
+            for x, x_weight in x_positions:
+                for y, y_weight in y_positions:
+                    sources.append((x, y, x_weight * y_weight))
+        return sources
+
+    def _get_mirrored_positions(self, position, size, wrapped):
+        """Return (position, weight) pairs: the plume plus reflections across non-wrapped edges."""
+        positions = [(position, 1.0)]
+        if not wrapped:
+            edge_weight = self.map_config.hotspot_edge_image_weight
+            positions.append((-1 - position, edge_weight))
+            positions.append((2 * size - 1 - position, edge_weight))
+        return positions
 
     @profile
     def _add_slab_pull_forces(self, u_forces, v_forces):
@@ -2470,9 +2498,9 @@ class ElevationMap:
         # Pass 2: Vertical accumulation (V velocity effects)
         min_val = 1e999
 
-        for y in xrange(int(min_y), int(max_y) + 1):
+        for x in xrange(int(min_x), int(max_x) + 1):
             col_sum = 0.0
-            for x in xrange(int(min_x), int(max_x) + 1):
+            for y in xrange(int(min_y), int(max_y) + 1):
                 # Convert x,y back to tile index
                 tile_idx = (
                     y * self.map_config.num_plots_x + x
@@ -3560,21 +3588,6 @@ class ElevationMap:
             if neighbour >= 0
         ]
 
-    def _is_connected_8(self, tile_set):
-        if not tile_set:
-            return False
-        for start in tile_set:
-            break
-        seen = set([start])
-        stack = [start]
-        while stack:
-            current = stack.pop()
-            for neighbour in self._get_all_neighbours(current):
-                if neighbour in tile_set and neighbour not in seen:
-                    seen.add(neighbour)
-                    stack.append(neighbour)
-        return len(seen) == len(tile_set)
-
     @profile
     def _optimize_wrap_edges(self):
         """Optimize map wrapping to minimize continent splitting across edges"""
@@ -4000,21 +4013,22 @@ class PangaeaBreaker:
             self.map_config.pangaea_minimum_share_percent * largest_size
         ) // 100 + 1
         maximum_size = largest_size - minimum_size
-        projection_side = self._select_projection_partition(largest_tiles, minimum_size)
-        if projection_side is None:
-            print("Pangaea breaker: no balanced projection partition found.")
-            return False
         plan = None
-        for _ in xrange(self.map_config.pangaea_break_attempts):
-            side_a = self._perturb_pangaea_seam(
-                largest_tiles, projection_side, minimum_size, maximum_size
-            )
-            plan = self._plan_pangaea_rift(largest_tiles, side_a, minimum_size)
+        for projection_side in self._rank_projection_partitions(
+            largest_tiles, minimum_size
+        )[: self.map_config.pangaea_candidate_count]:
+            for _ in xrange(self.map_config.pangaea_break_attempts):
+                side_a = self._perturb_pangaea_seam(
+                    largest_tiles, projection_side, minimum_size, maximum_size
+                )
+                plan = self._plan_pangaea_rift(largest_tiles, side_a)
+                if plan is not None:
+                    break
             if plan is not None:
                 break
         if plan is None:
             print(
-                "Pangaea breaker: no rift separates the halves, keeping the continent."
+                "Pangaea breaker: no rift leaves two acceptable pieces, keeping the continent."
             )
             return False
         rift, shoulders = plan
@@ -4029,29 +4043,13 @@ class PangaeaBreaker:
         return True
 
     def _get_pangaea_projection_partitions(self, component_tiles):
-        """Yield balanced half-plane splits of the component along sixteen projection angles."""
-        land_coordinates = [
-            (
-                tile_index % self.map_config.num_plots_x,
-                tile_index // self.map_config.num_plots_x,
-            )
-            for tile_index in component_tiles
-            if self.elevation_map.plot_types[tile_index] != PlotTypes.PLOT_OCEAN
-        ]
-        centroid_x, centroid_y = self.elevation_map._calculate_wrap_aware_centroid(
-            land_coordinates
-        )
-        projections = {}
-        for tile_index in component_tiles:
-            x = tile_index % self.map_config.num_plots_x
-            y = tile_index // self.map_config.num_plots_x
-            dx, dy = self.map_config.get_wrapped_distance(x, y, centroid_x, centroid_y)
-            projections[tile_index] = (dx, dy)
+        """Yield balanced half-plane splits of the component along 24 projection angles."""
+        projections = self._get_unrolled_coordinates(component_tiles)
 
-        quantiles = (1.0 / 3.0, 0.375, 0.4, 0.45, 0.5, 0.55, 0.6, 0.625, 2.0 / 3.0)
+        quantiles = [x / 100.0 for x in xrange(33, 67, 3)]
         total_land = self.elevation_map._count_land_tiles(component_tiles)
-        for direction in xrange(16):
-            angle = math.pi * direction / 16.0
+        for direction in xrange(24):
+            angle = math.pi * direction / 24.0
             axis_x = math.cos(angle)
             axis_y = math.sin(angle)
             axis_values = sorted(
@@ -4081,8 +4079,46 @@ class PangaeaBreaker:
                     continue
                 yield low_side
 
-    def _select_projection_partition(self, component_tiles, minimum_size):
-        """Return the shortest-seam projection split into two connected, balanced areas."""
+    def _get_unrolled_coordinates(self, component_tiles):
+        """Map tiles to coordinates unrolled across the largest empty gap of each wrapped axis."""
+        width = self.map_config.num_plots_x
+        height = self.map_config.num_plots_y
+        x_start = 0
+        y_start = 0
+        if self.map_config.wrap_x:
+            x_start = self._get_wrap_start(
+                set(tile_index % width for tile_index in component_tiles), width
+            )
+        if self.map_config.wrap_y:
+            y_start = self._get_wrap_start(
+                set(tile_index // width for tile_index in component_tiles), height
+            )
+        coordinates = {}
+        for tile_index in component_tiles:
+            x = tile_index % width
+            y = tile_index // width
+            if self.map_config.wrap_x:
+                x = (x - x_start) % width
+            if self.map_config.wrap_y:
+                y = (y - y_start) % height
+            coordinates[tile_index] = (x, y)
+        return coordinates
+
+    def _get_wrap_start(self, occupied, size):
+        """Return the occupied index that follows the largest empty gap on a wrapped axis."""
+        ordered = sorted(occupied)
+        start = ordered[0]
+        best_gap = -1
+        for position in xrange(len(ordered)):
+            following = ordered[(position + 1) % len(ordered)]
+            gap = (following - ordered[position]) % size - 1
+            if gap > best_gap:
+                best_gap = gap
+                start = following
+        return start
+
+    def _rank_projection_partitions(self, component_tiles, minimum_size):
+        """Return balanced projection splits ordered by seam length, then by balance."""
         land_total = self.elevation_map._count_land_tiles(component_tiles)
         seen = set()
         scored = []
@@ -4103,17 +4139,12 @@ class PangaeaBreaker:
                 )
             )
         scored.sort(key=lambda item: item[:3])
-        for _, _, _, side_a in scored:
-            if self.elevation_map._is_connected_8(
-                side_a
-            ) and self.elevation_map._is_connected_8(component_tiles - side_a):
-                return set(side_a)
-        return None
+        return [side_a for _, _, _, side_a in scored]
 
     def _perturb_pangaea_seam(
         self, component_tiles, side_a, minimum_size, maximum_size
     ):
-        """Apply random boundary-run flips that keep both halves connected and balanced."""
+        """Apply random boundary-run flips that keep both halves balanced."""
         side_of = dict(
             (tile_index, int(tile_index not in side_a))
             for tile_index in component_tiles
@@ -4125,11 +4156,7 @@ class PangaeaBreaker:
             trial = dict(side_of)
             self._flip_pangaea_boundary_run(boundary, trial)
             trial_sizes = self._get_pangaea_sizes(trial, component_tiles)
-            if (
-                min(trial_sizes) < minimum_size
-                or max(trial_sizes) > maximum_size
-                or not self._is_valid_pangaea_partition(trial, component_tiles)
-            ):
+            if min(trial_sizes) < minimum_size or max(trial_sizes) > maximum_size:
                 continue
             side_of = trial
         return self._get_pangaea_side_a(side_of)
@@ -4177,12 +4204,6 @@ class PangaeaBreaker:
         for tile_index in run:
             side_of[tile_index] = 1 - side
 
-    def _is_valid_pangaea_partition(self, side_of, component_tiles):
-        side_a = set(tile_index for tile_index, side in side_of.items() if side == 0)
-        return self.elevation_map._is_connected_8(
-            side_a
-        ) and self.elevation_map._is_connected_8(component_tiles - side_a)
-
     def _get_seam_length(self, side_a, component_tiles):
         pairs = (
             (tile_index, neighbour)
@@ -4227,8 +4248,8 @@ class PangaeaBreaker:
         )
         return segment_count - self.map_config.pangaea_seam_turn_reduction * turns
 
-    def _plan_pangaea_rift(self, component_tiles, side_a, minimum_size):
-        """Return the shallowest (rift, shoulders) pair that separates the halves, or None."""
+    def _plan_pangaea_rift(self, component_tiles, side_a):
+        """Return the shallowest (rift, shoulders) pair that leaves acceptable pieces, or None."""
         side_b = component_tiles - side_a
         seam_a = set(
             tile_index
@@ -4256,47 +4277,38 @@ class PangaeaBreaker:
             shoulders = self._get_pangaea_shoulders(
                 side_a, rift_a
             ) | self._get_pangaea_shoulders(side_b, rift_b)
-            if self._is_rift_separating(
-                component_tiles, side_a, side_b, rift, shoulders, minimum_size
-            ):
+            if self._is_rift_acceptable(component_tiles, rift, shoulders):
                 return rift, shoulders
         return None
 
-    def _is_rift_separating(
-        self, component_tiles, side_a, side_b, rift, shoulders, minimum_size
-    ):
-        """Check that no passable path after the rift links the halves, and both keep enough land."""
-        land_a = sum(
-            1
-            for tile_index in side_a - rift - shoulders
-            if self.elevation_map.plot_types[tile_index] != PlotTypes.PLOT_OCEAN
+    def _is_rift_acceptable(self, component_tiles, rift, shoulders):
+        """Accept a rift when the second-largest piece exceeds the configured ratio of the largest."""
+        sizes = self._get_rift_piece_sizes(component_tiles, rift, shoulders)
+        return len(sizes) >= 2 and (
+            sizes[1] > self.map_config.pangaea_min_piece_ratio * sizes[0]
         )
-        land_b = sum(
-            1
-            for tile_index in side_b - rift - shoulders
-            if self.elevation_map.plot_types[tile_index] != PlotTypes.PLOT_OCEAN
-        )
-        if min(land_a, land_b) < minimum_size:
-            return False
+
+    def _get_rift_piece_sizes(self, component_tiles, rift, shoulders):
+        """Return land counts of each passable piece left by the rift, largest first."""
         passable = set(
             tile_index
             for tile_index in component_tiles
             if self._is_passable_after_rift(tile_index, rift, shoulders)
         )
-        starts = (side_a - rift) & passable
-        if not starts:
-            return False
-        for start in starts:
-            break
-        seen = set([start])
-        stack = [start]
-        while stack:
-            current = stack.pop()
-            for neighbour in self.elevation_map._get_all_neighbours(current):
-                if neighbour in passable and neighbour not in seen:
-                    seen.add(neighbour)
-                    stack.append(neighbour)
-        return not (seen & ((side_b - rift) & passable))
+        sizes = []
+        while passable:
+            start = passable.pop()
+            seen = set([start])
+            stack = [start]
+            while stack:
+                current = stack.pop()
+                for neighbour in self.elevation_map._get_all_neighbours(current):
+                    if neighbour in passable and neighbour not in seen:
+                        seen.add(neighbour)
+                        stack.append(neighbour)
+            passable -= seen
+            sizes.append(self.elevation_map._count_land_tiles(seen))
+        return sorted(sizes, reverse=True)
 
     def _is_passable_after_rift(self, tile_index, rift, shoulders):
         """Return whether a tile would be land or coast once the rift is applied."""
