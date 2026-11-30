@@ -55,7 +55,7 @@ class CallbackTests(unittest.TestCase):
         ) = self.original_globals
 
     def test_custom_map_option_callbacks_expose_schema_and_defaults(self):
-        self.assertEqual(3, PlanetSim.getNumCustomMapOptions())
+        self.assertEqual(4, PlanetSim.getNumCustomMapOptions())
         self.assertEqual("Pangaea breaker:", PlanetSim.getCustomMapOptionName((0,)))
         self.assertEqual(3, PlanetSim.getNumCustomMapOptionValues((1,)))
         self.assertEqual(
@@ -66,6 +66,19 @@ class CallbackTests(unittest.TestCase):
         self.assertEqual("", PlanetSim.getCustomMapOptionName((99,)))
         self.assertEqual(0, PlanetSim.getNumCustomMapOptionValues((99,)))
         self.assertEqual("", PlanetSim.getCustomMapOptionDescAt((1, 99)))
+
+    def test_wrap_and_latitude_callbacks_follow_world_wrap_option(self):
+        with mock.patch.object(PlanetSim.CyMap, "custom_map_options", (0, 0, 1, 0)):
+            self.assertFalse(PlanetSim.getWrapX())
+            self.assertFalse(PlanetSim.getWrapY())
+        with mock.patch.object(PlanetSim.CyMap, "custom_map_options", (0, 0, 1, 1)):
+            self.assertTrue(PlanetSim.getWrapX())
+            self.assertFalse(PlanetSim.getWrapY())
+        with mock.patch.object(PlanetSim.CyMap, "custom_map_options", (0, 0, 1, 2)):
+            self.assertTrue(PlanetSim.getWrapX())
+            self.assertTrue(PlanetSim.getWrapY())
+        self.assertEqual(70.0, PlanetSim.getTopLatitude())
+        self.assertEqual(-70.0, PlanetSim.getBottomLatitude())
 
     def test_generate_plot_types_runs_elevation_and_returns_plot_types(self):
         events = []

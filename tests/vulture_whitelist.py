@@ -4,6 +4,10 @@ _.getDescription
 _.isAdvancedMap
 _.isClimateMap
 _.isSeaLevelMap
+_.getWrapX
+_.getWrapY
+_.getTopLatitude
+_.getBottomLatitude
 _.beforeInit
 _.beforeGeneration
 _.afterGeneration

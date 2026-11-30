@@ -35,7 +35,20 @@ CUSTOM_MAP_OPTIONS = (
     ("Pangaea breaker:", ("Off", "On"), 0),
     ("Resource abundance:", ("Sparse", "Standard", "Abundant"), 1),
     ("Starting locations:", ("Standard", "Civilization-aware"), 1),
+    ("World wrap:", ("Flat", "Cylinder", "Toroid"), 1),
 )
+WORLD_WRAP_OPTION_ID = 3
+TOP_LATITUDE = 70.0
+BOTTOM_LATITUDE = -70.0
+
+# (temperature gamma, rainfall gamma) per game climate setting. Below 1 warms or wets percentiles; above 1 cools or dries them.
+CLIMATE_GAMMAS = {
+    "CLIMATE_TEMPERATE": (1.0, 0.9),
+    "CLIMATE_TROPICAL": (0.85, 0.75),
+    "CLIMATE_ARID": (0.95, 1.3),
+    "CLIMATE_ROCKY": (1.0, 0.9),
+    "CLIMATE_COLD": (1.3, 0.9),
+}
 
 # Global map instances - shared across all generation functions
 game_context = None
@@ -236,6 +249,7 @@ class MapConfig:
         # These values are taken from the game's "Climate" setting and are
         # primarily used for the default terrain/feature generation if our
         # custom climate model is not fully implemented.
+        self.climate_index = self.map.getClimate()
         self.desert_percent_change = climate_info.getDesertPercentChange()
         self.jungle_latitude = climate_info.getJungleLatitude()
         self.hill_range = climate_info.getHillRange()
@@ -339,8 +353,10 @@ class MapConfig:
         self.climate_smoothing = (
             3  # General smoothing radius for climate maps (temperature, moisture).
         )
-        self.top_latitude = 70.0  # Latitude of the top map edge in degrees.
-        self.bottom_latitude = -70.0  # Latitude of the bottom map edge in degrees.
+        self.top_latitude = TOP_LATITUDE  # Latitude of the top map edge in degrees.
+        self.bottom_latitude = (
+            BOTTOM_LATITUDE  # Latitude of the bottom map edge in degrees.
+        )
         self.grid_spacing_x = (
             40075017.0 / self.num_plots_x
         )  # Grid spacing in meters - approximate distance between adjacent cells
@@ -354,10 +370,14 @@ class MapConfig:
         # --- Temperature ---
         self.minimum_temp = -32.0  # Base temperature at the poles (Celsius).
         self.maximum_temp = 35.0  # Base temperature at the equator (Celsius).
-        self.land_temperature_gamma = 1.0  # Warms land temperature percentiles so cold biomes sit closer to the poles.
-        self.land_rainfall_gamma = (
-            0.9  # Below 1 lifts dry land percentiles so steppe and desert shift wetter.
-        )
+        climate_gammas = CLIMATE_GAMMAS["CLIMATE_TEMPERATE"]
+        for climate_name, gammas in CLIMATE_GAMMAS.items():
+            if (
+                self.game_context.getInfoTypeForString(climate_name)
+                == self.climate_index
+            ):
+                climate_gammas = gammas
+        self.temperature_gamma, self.rainfall_gamma = climate_gammas
         self.max_water_temp_c = 29.0  # Maximum possible ocean temperature.
         self.min_water_temp_c = (
             -2.0
@@ -4453,16 +4473,18 @@ class ClimateMap:
 
         # Apply diagonal ballooning to spread distribution
         self._apply_diagonal_ballooning(calibration_factor=3.5)
-        self._apply_land_temperature_gamma(self.map_config.land_temperature_gamma)
-        self._apply_land_rainfall_gamma(self.map_config.land_rainfall_gamma)
+        self._apply_temperature_gamma(self.map_config.temperature_gamma)
+        self._apply_rainfall_gamma(self.map_config.rainfall_gamma)
 
-    def _apply_land_temperature_gamma(self, gamma):
-        """Warm land temperature percentiles so cold biomes sit closer to the poles."""
+    def _apply_temperature_gamma(self, gamma):
+        """Apply temperature gamma to land and water percentiles so sea ice follows the climate setting."""
         for tile_idx in xrange(self.map_config.num_plots):
-            if self.elevation_map.plot_types[tile_idx] != PlotTypes.PLOT_OCEAN:
+            if self.elevation_map.plot_types[tile_idx] == PlotTypes.PLOT_OCEAN:
+                self.temperature_percentiles_water[tile_idx] **= gamma
+            else:
                 self.temperature_percentiles[tile_idx] **= gamma
 
-    def _apply_land_rainfall_gamma(self, gamma):
+    def _apply_rainfall_gamma(self, gamma):
         """Shift land rainfall percentiles so dry biomes give way to wetter ones."""
         for tile_idx in xrange(self.map_config.num_plots):
             if self.elevation_map.plot_types[tile_idx] != PlotTypes.PLOT_OCEAN:
@@ -10668,7 +10690,23 @@ def getCustomMapOptionDefault(args_list):
     return 0
 
 
-def isRandomCustomMapOption(args_list):
+def getWrapX():
+    return CyMap().getCustomMapOption(WORLD_WRAP_OPTION_ID) in (1, 2)
+
+
+def getWrapY():
+    return CyMap().getCustomMapOption(WORLD_WRAP_OPTION_ID) == 2
+
+
+def getTopLatitude():
+    return TOP_LATITUDE
+
+
+def getBottomLatitude():
+    return BOTTOM_LATITUDE
+
+
+def isRandomCustomMapOption(_):
     """PlanetSim custom map options are explicit player choices."""
     return False
 

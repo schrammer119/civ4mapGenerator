@@ -30,19 +30,19 @@ class MapConfigUtilityTests(unittest.TestCase):
                 return self.values[option_id]
 
         map_config = object.__new__(MapConfig)
-        map_config.map = OptionMap([0, 2, 0])
+        map_config.map = OptionMap([0, 2, 0, 2])
         map_config._initialize_custom_options()
         map_config._initialize_starting_parameters()
 
-        self.assertEqual([0, 2, 0], map_config.custom_map_options)
+        self.assertEqual([0, 2, 0, 2], map_config.custom_map_options)
         self.assertFalse(map_config.enable_pangaea_breaker)
         self.assertEqual(1.25, map_config.resource_quantity_multiplier)
         self.assertEqual(0.0, map_config.starting_civilization_weight_multiplier)
 
-        map_config.map = OptionMap([True, 99, "1"])
+        map_config.map = OptionMap([True, 99, "1", 99])
         map_config._initialize_custom_options()
 
-        self.assertEqual([0, 1, 1], map_config.custom_map_options)
+        self.assertEqual([0, 1, 1, 1], map_config.custom_map_options)
         self.assertFalse(map_config.enable_pangaea_breaker)
         self.assertEqual(1.0, map_config.resource_quantity_multiplier)
 
@@ -54,7 +54,7 @@ class MapConfigUtilityTests(unittest.TestCase):
         map_config.map = LegacyMap()
         map_config._initialize_custom_options()
 
-        self.assertEqual([0, 1, 1], map_config.custom_map_options)
+        self.assertEqual([0, 1, 1, 1], map_config.custom_map_options)
         self.assertFalse(map_config.enable_pangaea_breaker)
         self.assertEqual(1.0, map_config.resource_quantity_multiplier)
 
