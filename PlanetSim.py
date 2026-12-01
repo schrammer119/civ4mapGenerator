@@ -1513,6 +1513,7 @@ class ElevationMap:
         self.elevation_buoy_map = [0.0] * self.map_config.num_plots
         self.elevation_prel_map = [0.0] * self.map_config.num_plots
         self.elevation_boundary_map = [0.0] * self.map_config.num_plots
+        self.boundary_distance_map = [0.0] * self.map_config.num_plots
         self.elevation_prominence_map = [0.0] * self.map_config.num_plots
         self.elevation_map = [0.0] * self.map_config.num_plots
         self.prominence_map = [0.0] * self.map_config.num_plots
@@ -1561,6 +1562,7 @@ class ElevationMap:
             "Generating Tectonic Boundaries, Volcanic Activity, and finalizing elevation maps"
         )
         self._process_tectonic_boundaries()
+        self._calculate_boundary_distance()
 
         # Add volcanic activity
         self._add_hotspot_volcanic_activity()
@@ -2700,6 +2702,50 @@ class ElevationMap:
         self.elevation_boundary_map = self.map_config.normalize_map(
             self.elevation_boundary_map
         )
+
+    @profile
+    def _calculate_boundary_distance(self):
+        """Normalized 0-1 tile distance from the nearest continental plate boundary."""
+        num_plots = self.map_config.num_plots
+        plate_count = self.map_config.plate_count
+        distance = [-1] * num_plots
+        queue = deque()
+
+        for tile in xrange(num_plots):
+            plate = self.plate_id[tile]
+            if plate >= plate_count:
+                continue
+            for direction in xrange(1, 9):
+                neighbour = self.map_config.neighbours[tile][direction]
+                if (
+                    neighbour >= 0
+                    and self.plate_id[neighbour] < plate_count
+                    and self.plate_id[neighbour] != plate
+                ):
+                    distance[tile] = 0
+                    queue.append(tile)
+                    break
+
+        if not queue:
+            self.boundary_distance_map = [1.0] * num_plots
+            return
+
+        while queue:
+            tile = queue.popleft()
+            for direction in xrange(1, 9):
+                neighbour = self.map_config.neighbours[tile][direction]
+                if neighbour >= 0 and distance[neighbour] == -1:
+                    distance[neighbour] = distance[tile] + 1
+                    queue.append(neighbour)
+
+        scale = max(float(max(distance)), 1.0)
+        normalized = []
+        for tile_distance in distance:
+            if tile_distance < 0:
+                normalized.append(1.0)
+            else:
+                normalized.append(tile_distance / scale)
+        self.boundary_distance_map = normalized
 
     @profile
     def _collect_boundary_interactions(self):
@@ -8943,13 +8989,11 @@ class ResourceMap:
         """Score based on custom placement rules (0-1)"""
         score_modifier = 0.0
 
-        # Evaluate each placement rule
+        # Independent rules: the best-matching rule drives the score
         placement_rules = resource_def.get("placement_rules", [])
         for rule in placement_rules:
             rule_score = self._evaluate_placement_rule(tile_index, rule)
-            score_modifier += rule_score
-        if placement_rules:
-            score_modifier /= len(placement_rules)
+            score_modifier = max(score_modifier, rule_score)
 
         return max(0.0, min(1.0, score_modifier))
 
@@ -9010,6 +9054,22 @@ class ResourceMap:
                         tile_index
                     ]
                     if elevation < elevation_range[0] or elevation > elevation_range[1]:
+                        return 0.0
+            elif condition_key == "boundary_range":
+                boundary_range = range_values
+                if boundary_range:
+                    boundary_distance = (
+                        self.terrain.elevation_map.boundary_distance_map[tile_index]
+                    )
+                    if (
+                        boundary_distance < boundary_range[0]
+                        or boundary_distance > boundary_range[1]
+                    ):
+                        return 0.0
+            elif condition_key == "riverside":
+                is_riverside = range_values
+                if is_riverside is not None:
+                    if self._is_river_side(tile_index) != is_riverside:
                         return 0.0
         return weight
 
@@ -9590,6 +9650,8 @@ class TerrainMap:
                     'wind_range': (float, float),      # Wind speed  (0-65ish)
                     'pressure_range': (float, float),  # Pressure requirements (around 101300 Pa)
                     'elevation_range': (float, float), # Elevation requirements  (0-1)
+                    'boundary_range': (float, float),  # Normalized distance from continental plate boundaries (0-1)
+                    'riverside': bool,                 # True/False: adjacent to a river
 
                     # === PLACEMENT MODIFIERS ===
                     'weight': float,                   # Weight for this rule (higher = more likely, 0-1)
@@ -9620,162 +9682,397 @@ class TerrainMap:
             "BONUS_ALUMINUM": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.6, 1.0),
+                        "precip_range": (0.6, 1.0),
+                        "elevation_range": (0.0, 0.4),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_COAL": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "elevation_range": (0.0, 0.3),
+                        "precip_range": (0.5, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_COPPER": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "boundary_range": (0.0, 0.3),
+                        "elevation_range": (0.4, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_HORSE": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "steppe",
+                            "temperate_grassland",
+                            "mediterranean",
+                        ],
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_IRON": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "boundary_range": (0.4, 1.0),
+                        "elevation_range": (0.0, 0.5),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_MARBLE": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "boundary_range": (0.0, 0.3),
+                        "elevation_range": (0.4, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_OIL": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "elevation_range": (0.0, 0.25),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_STONE": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.5, 1.0),
+                        "elevation_range": (0.0, 0.4),
+                        "boundary_range": (0.3, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_URANIUM": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "precip_range": (0.1, 0.5),
+                        "elevation_range": (0.0, 0.4),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_BANANA": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.6, 1.0),
+                        "precip_range": (0.6, 1.0),
+                        "elevation_range": (0.0, 0.4),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_CLAM": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["tropical_coast", "temperate_coast"],
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_CORN": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.3, 1.0),
+                        "precip_range": (0.3, 0.8),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_COW": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "temperate_grassland",
+                            "steppe",
+                            "temperate_forest",
+                            "mediterranean",
+                            "savanna",
+                            "woodland_savanna",
+                        ],
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_CRAB": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {"biome_filter": ["temperate_coast", "polar_coast"], "weight": 1.0},
+                ],
             },
             "BONUS_DEER": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "taiga",
+                            "temperate_forest",
+                            "coastal_rainforest",
+                            "dry_conifer_forest",
+                        ],
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_FISH": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "temperate_coast",
+                            "polar_coast",
+                        ],
+                        "wind_range": (20.0, 65.0),
+                        "weight": 1.0,
+                    },
+                    {
+                        "biome_filter": [
+                            "temperate_coast",
+                            "polar_coast",
+                        ],
+                        "weight": 0.6,
+                    },
+                    {
+                        "biome_filter": ["tropical_coast"],
+                        "weight": 0.5,
+                    },
+                ],
             },
             "BONUS_PIG": {
-                "xml_overrides": {},
+                "xml_overrides": {"iMinLatitude": 10, "iMaxLatitude": 50},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "temperate_forest",
+                            "tropical_jungle",
+                            "coastal_rainforest",
+                            "taiga",
+                            "mediterranean",
+                            "woodland_savanna",
+                        ],
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_RICE": {
-                "xml_overrides": {},
+                "xml_overrides": {"iMinLatitude": 0, "iMaxLatitude": 40},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.5, 1.0),
+                        "precip_range": (0.6, 1.0),
+                        "elevation_range": (0.0, 0.35),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_SHEEP": {
-                "xml_overrides": {},
+                "xml_overrides": {"iMinLatitude": 30},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["steppe", "temperate_grassland"],
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_WHEAT": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.2, 0.8),
+                        "precip_range": (0.3, 0.8),
+                        "elevation_range": (0.0, 0.5),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_DYE": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.6, 1.0),
+                        "precip_range": (0.4, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_FUR": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["taiga", "tundra"],
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_GEMS": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "boundary_range": (0.0, 0.3),
+                        "elevation_range": (0.3, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_GOLD": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "boundary_range": (0.0, 0.3),
+                        "elevation_range": (0.3, 1.0),
+                        "weight": 1.0,
+                    },
+                    {
+                        "riverside": True,
+                        "elevation_range": (0.0, 0.4),
+                        "weight": 0.6,
+                    },
+                ],
             },
             "BONUS_INCENSE": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "precip_range": (0.05, 0.35),
+                        "temp_range": (0.6, 1.0),
+                        "elevation_range": (0.2, 0.7),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_IVORY": {
-                "xml_overrides": {},
+                "xml_overrides": {"iMaxLatitude": 40},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "savanna",
+                            "woodland_savanna",
+                            "tropical_jungle",
+                        ],
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_SILK": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.4, 0.9),
+                        "precip_range": (0.4, 0.9),
+                        "elevation_range": (0.0, 0.5),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_SILVER": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "boundary_range": (0.0, 0.3),
+                        "elevation_range": (0.4, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_SPICES": {
-                "xml_overrides": {},
+                "xml_overrides": {"iMaxLatitude": 60},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.7, 1.0),
+                        "precip_range": (0.6, 1.0),
+                        "elevation_range": (0.0, 0.4),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_SUGAR": {
                 "xml_overrides": {},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.6, 1.0),
+                        "precip_range": (0.4, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_WINE": {
-                "xml_overrides": {},
+                "xml_overrides": {"iMinLatitude": 20, "iMaxLatitude": 50},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["mediterranean", "temperate_grassland"],
+                        "weight": 1.0,
+                    },
+                ],
             },
             "BONUS_WHALE": {
-                "xml_overrides": {},
+                "xml_overrides": {"iMinLatitude": 50},
                 "placement_defs": [],
-                "placement_rules": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "tropical_ocean",
+                            "temperate_ocean",
+                            "polar_ocean",
+                        ],
+                        "weight": 1.0,
+                    },
+                ],
             },
             # === MODDERS: ADD YOUR RESOURCES BELOW THIS LINE ===
             # Copy the schema above and modify for your resources

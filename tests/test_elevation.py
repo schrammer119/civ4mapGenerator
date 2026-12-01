@@ -410,6 +410,24 @@ class ElevationBehaviorTests(unittest.TestCase):
         self.assertEqual(3.0, boundary["intensity"])
         self.assertAlmostEqual(0.5, boundary["density_diff"])
 
+    def test_boundary_distance_is_normalized_from_continental_plate_edges(self):
+        elevation_map = make_elevation_map(width=5, height=1)
+        elevation_map.map_config.plate_count = 3
+        elevation_map.plate_id = [0, 0, 1, 1, 1]
+
+        elevation_map._calculate_boundary_distance()
+
+        self.assertEqual([0.5, 0.0, 0.0, 0.5, 1.0], elevation_map.boundary_distance_map)
+
+    def test_boundary_distance_ignores_unassigned_ocean_edges(self):
+        elevation_map = make_elevation_map(width=3, height=1)
+        elevation_map.map_config.plate_count = 2
+        elevation_map.plate_id = [0, 2, 2]
+
+        elevation_map._calculate_boundary_distance()
+
+        self.assertEqual([1.0, 1.0, 1.0], elevation_map.boundary_distance_map)
+
 
 if __name__ == "__main__":
     unittest.main()

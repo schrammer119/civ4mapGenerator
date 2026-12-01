@@ -642,6 +642,28 @@ class ResourceTests(unittest.TestCase):
         self.assertGreater(preferred_score, fallback_score)
         self.assertGreater(fallback_score, 0.0)
 
+    def test_independent_placement_rules_use_best_matching_weight(self):
+        terrain_map = self.make_terrain_map(width=1, height=1)
+        terrain_map.biome_assignments = ["second"]
+        resource_def = {
+            "placement_rules": [
+                {"biome_filter": ["first"], "weight": 0.9},
+                {"biome_filter": ["second"], "weight": 0.6},
+            ],
+        }
+
+        score = terrain_map.resources._score_custom_constraints(0, resource_def)
+
+        self.assertEqual(0.6, score)
+
+    def test_riverside_condition_matches_river_side_state(self):
+        terrain_map = self.make_terrain_map(width=2, height=1)
+        terrain_map.resources.river_side_map = [True, False]
+        rule = {"riverside": True, "weight": 0.7}
+
+        self.assertEqual(0.7, terrain_map.resources._evaluate_placement_rule(0, rule))
+        self.assertEqual(0.0, terrain_map.resources._evaluate_placement_rule(1, rule))
+
     def test_active_resource_path_maps_no_bonus_and_valid_bonus_ids(self):
         plots = [FakePlot(), FakePlot()]
         old_mgr = getattr(PlanetSim, "CyPythonMgr", None)

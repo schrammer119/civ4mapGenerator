@@ -76,12 +76,6 @@ Core consolidation is complete, but resource verification, start-location logic,
 
 ---
 
-## Other Feature TODOs
-
-- [ ] Add proper earth-like custom settings for all bonuses, along with xml overrides for vanilla xml values that are _not_ earth-like
-
----
-
 ## Mod TODOs
 
 - [ ] integrate with CoM mod, adding custom rules for new features, terrains, and resources
