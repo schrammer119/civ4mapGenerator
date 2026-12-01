@@ -30,6 +30,106 @@ sys.path.insert(0, _REPO_ROOT)
 from PlanetSim import *
 import PlanetSim
 
+# Game settings to test. Edit these and rerun. Choices must match PlanetSim.CUSTOM_MAP_OPTIONS.
+CLIMATE = "CLIMATE_TEMPERATE"
+CLIMATE_NAMES = (
+    "CLIMATE_TEMPERATE",
+    "CLIMATE_TROPICAL",
+    "CLIMATE_ARID",
+    "CLIMATE_ROCKY",
+    "CLIMATE_COLD",
+)
+CUSTOM_OPTION_SELECTIONS = {
+    "Pangaea breaker:": "On",
+    "Resource abundance:": "Standard",
+    "Starting locations:": "Civilization-aware",
+    "World wrap:": "Cylinder",
+}
+
+# Grid sizes and sea level changes are unverified; check against the game XML.
+MAP_SIZE = "Huge"
+MAP_SIZES = {
+    "Duel": (40, 24),
+    "Tiny": (60, 36),
+    "Small": (80, 52),
+    "Standard": (100, 64),
+    "Large": (128, 80),
+    "Huge": (160, 100),
+}
+SEA_LEVEL = "Medium"
+SEA_LEVELS = (
+    ("Low", -8),
+    ("Medium", 0),
+    ("High", 6),
+)
+
+if CLIMATE not in CLIMATE_NAMES:
+    raise ValueError("Unknown climate setting: %s" % CLIMATE)
+if MAP_SIZE not in MAP_SIZES:
+    raise ValueError("Unknown map size: %s" % MAP_SIZE)
+SEA_LEVEL_NAMES = [name for name, _change in SEA_LEVELS]
+if SEA_LEVEL not in SEA_LEVEL_NAMES:
+    raise ValueError("Unknown sea level: %s" % SEA_LEVEL)
+
+CyMap.custom_map_options = tuple(
+    choices.index(CUSTOM_OPTION_SELECTIONS[label])
+    for label, choices, _default in PlanetSim.CUSTOM_MAP_OPTIONS
+)
+
+_mock_get_info_type_for_string = CyGlobalContext.getInfoTypeForString
+
+
+def _get_info_type_for_string(self, info_string):
+    if info_string in CLIMATE_NAMES:
+        return CLIMATE_NAMES.index(info_string)
+    return _mock_get_info_type_for_string(self, info_string)
+
+
+def _get_climate(self):
+    return CLIMATE_NAMES.index(CLIMATE)
+
+
+def _get_grid_width(self):
+    return MAP_SIZES[MAP_SIZE][0]
+
+
+def _get_grid_height(self):
+    return MAP_SIZES[MAP_SIZE][1]
+
+
+def _get_sea_level(self):
+    return SEA_LEVEL_NAMES.index(SEA_LEVEL)
+
+
+class _SeaLevelInfo(object):
+    def __init__(self, change):
+        self.change = change
+
+    def getSeaLevelChange(self):
+        return self.change
+
+
+def _get_sea_level_info(self, sea_level):
+    return _SeaLevelInfo(SEA_LEVELS[sea_level][1])
+
+
+def _is_wrap_x(self):
+    return PlanetSim.getWrapX()
+
+
+def _is_wrap_y(self):
+    return PlanetSim.getWrapY()
+
+
+CyGlobalContext.getInfoTypeForString = _get_info_type_for_string
+CyMap.getClimate = _get_climate
+CyMap.getGridWidth = _get_grid_width
+CyMap.getGridHeight = _get_grid_height
+CyMap.getSeaLevel = _get_sea_level
+CyGlobalContext.getSeaLevelInfo = _get_sea_level_info
+CyMap.isWrapX = _is_wrap_x
+CyMap.isWrapY = _is_wrap_y
+
 parser = argparse.ArgumentParser(
     description="Run the PlanetSim pipeline and optionally display matplotlib diagnostics."
 )
@@ -220,6 +320,10 @@ def run_starting_plot_smoke_check(game_context, map_config, elevation_map, terra
 seed = random.randrange(sys.maxsize)
 random.seed(seed)
 print(f"Using random seed {seed}")
+print(
+    f"Game settings: climate={CLIMATE}, sea level={SEA_LEVEL}, map size={MAP_SIZE}, "
+    f"options={CyMap.custom_map_options}"
+)
 
 # dark plots
 plt.style.use("dark_background")  # This sets up a good dark theme baseline
@@ -236,7 +340,6 @@ map_ctx = game_context.getMap()
 
 # Initialize shared MapConfig instance
 map_config = MapConfig(game_context, map_ctx)
-map_config.enable_pangaea_breaker = True  # harness override; shipped default is Off
 
 # Initialize the elevation map with shared constants
 elevation_map = ElevationMap(map_config)

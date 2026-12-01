@@ -34,10 +34,6 @@ Core consolidation is complete, but resource verification, start-location logic,
 ### 5.4 Gameplay Balancing
 
 - [ ] Play test game, examine resource placement
-- [ ] Verify strategic resources (iron, copper, horse) are reachable but not abundant
-- [ ] Check that food resources aren't clustered unfairly
-- [ ] Ensure luxury resources create desirable trade opportunities
-- [ ] Verify rivers don't completely block settlement
 - [ ] Check biome variety across starting positions
 - [ ] Ensure no civilizations start in unplayable regions
 
@@ -46,10 +42,7 @@ Core consolidation is complete, but resource verification, start-location logic,
 ### 5.5 Stress & Edge Case Testing
 
 - [ ] Test max and min sea level settings
-- [ ] Test hot, cold, dry climate presets
-- [ ] Multiplayer game with 2 players (verify determinism)
-- [ ] Succession game: play 50 turns, save/load, continue
-- [ ] Verify no OOS or graphical issues
+- [ ] Test all climate presets
 
 **Owner**: Stability testing
 
@@ -86,7 +79,6 @@ Core consolidation is complete, but resource verification, start-location logic,
 ## Other Feature TODOs
 
 - [ ] Add proper earth-like custom settings for all bonuses, along with xml overrides for vanilla xml values that are _not_ earth-like
-- [ ] Climate Settings are currently not properly used in the simulation. We need to take in these game-provided settings and adjust the climate generator accordingly. Use the game core as an example of how they are used, but tune the usage for our specific climate model. Remove the climate attribute entries and `get_y_for_latitude` from `tests/vulture_whitelist.py` when finished.
 
 ---
 

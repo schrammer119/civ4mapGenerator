@@ -44,10 +44,10 @@ BOTTOM_LATITUDE = -70.0
 # (temperature gamma, rainfall gamma) per game climate setting. Below 1 warms or wets percentiles; above 1 cools or dries them.
 CLIMATE_GAMMAS = {
     "CLIMATE_TEMPERATE": (1.0, 0.9),
-    "CLIMATE_TROPICAL": (0.85, 0.75),
+    "CLIMATE_TROPICAL": (0.85, 0.70),
     "CLIMATE_ARID": (0.95, 1.3),
     "CLIMATE_ROCKY": (1.0, 0.9),
-    "CLIMATE_COLD": (1.3, 0.9),
+    "CLIMATE_COLD": (1.5, 0.8),
 }
 
 # Global map instances - shared across all generation functions
@@ -218,7 +218,7 @@ class MapConfig:
 
     def _initialize_custom_options(self):
         """Read and validate selected values for the script's custom options."""
-        self.resource_abundance_multipliers = (0.75, 1.0, 1.25)
+        self.resource_abundance_multipliers = (0.5, 1.0, 1.5)
         self.custom_map_options = []
         for option_id, option in enumerate(CUSTOM_MAP_OPTIONS):
             default_value = option[2]
