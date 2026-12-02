@@ -257,8 +257,11 @@ class CallbackTests(unittest.TestCase):
         finder_factory.assert_called_once()
         finder.assign_starting_plots.assert_called_once_with()
         python_manager.allowDefaultImpl.assert_called_once_with()
-        print_mock.assert_called_once_with(
-            "PlanetSim: start plot finder incomplete; using DLL default implementation."
+        self.assertIn(
+            mock.call(
+                "PlanetSim: start plot finder incomplete; using DLL default implementation."
+            ),
+            print_mock.call_args_list,
         )
 
     def test_assign_starting_plots_logs_when_generation_state_is_missing(self):

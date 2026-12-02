@@ -36,10 +36,10 @@ class MapConfigUtilityTests(unittest.TestCase):
 
         self.assertEqual([0, 2, 0, 2], map_config.custom_map_options)
         self.assertFalse(map_config.enable_pangaea_breaker)
-        self.assertEqual(1.25, map_config.resource_quantity_multiplier)
+        self.assertEqual(1.5, map_config.resource_quantity_multiplier)
         self.assertEqual(0.0, map_config.starting_civilization_weight_multiplier)
 
-        map_config.map = OptionMap([True, 99, "1", 99])
+        map_config.map = OptionMap([-1, 99, 3, -5])
         map_config._initialize_custom_options()
 
         self.assertEqual([0, 1, 1, 1], map_config.custom_map_options)

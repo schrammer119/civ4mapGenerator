@@ -44,8 +44,8 @@ BOTTOM_LATITUDE = -70.0
 # (temperature gamma, rainfall gamma) per game climate setting. Below 1 warms or wets percentiles; above 1 cools or dries them.
 CLIMATE_GAMMAS = {
     "CLIMATE_TEMPERATE": (1.0, 0.9),
-    "CLIMATE_TROPICAL": (0.85, 0.70),
-    "CLIMATE_ARID": (0.95, 1.3),
+    "CLIMATE_TROPICAL": (0.75, 0.60),
+    "CLIMATE_ARID": (0.85, 1.5),
     "CLIMATE_ROCKY": (1.0, 0.9),
     "CLIMATE_COLD": (1.5, 0.8),
 }
@@ -223,10 +223,10 @@ class MapConfig:
         for option_id, option in enumerate(CUSTOM_MAP_OPTIONS):
             default_value = option[2]
             try:
-                value = self.map.getCustomMapOption(option_id)
+                value = int(self.map.getCustomMapOption(option_id))
             except AttributeError:
                 value = default_value
-            if type(value) is not int or value < 0 or value >= len(option[1]):
+            if value < 0 or value >= len(option[1]):
                 value = default_value
             self.custom_map_options.append(value)
 
@@ -237,8 +237,8 @@ class MapConfig:
 
     def _initialize_civ_settings(self):
         """Loads settings directly from Civilization IV's climate and sea level options."""
-        climate_info = self.game_context.getClimateInfo(self.map.getClimate())
-        sea_level_info = self.game_context.getSeaLevelInfo(self.map.getSeaLevel())
+        climate_info = self.game_context.getClimateInfo(int(self.map.getClimate()))
+        sea_level_info = self.game_context.getSeaLevelInfo(int(self.map.getSeaLevel()))
 
         # --- Sea Level Settings ---
         # Controls the overall percentage of land vs. water.
@@ -249,7 +249,7 @@ class MapConfig:
         # These values are taken from the game's "Climate" setting and are
         # primarily used for the default terrain/feature generation if our
         # custom climate model is not fully implemented.
-        self.climate_index = self.map.getClimate()
+        self.climate_index = int(self.map.getClimate())
         self.desert_percent_change = climate_info.getDesertPercentChange()
         self.jungle_latitude = climate_info.getJungleLatitude()
         self.hill_range = climate_info.getHillRange()
@@ -2464,8 +2464,6 @@ class ElevationMap:
                 change = abs(elevations[local_idx] - old_elevation)
                 if change > max_change:
                     max_change = change
-
-            # print("Continent: %2d  iteration: %3d  damping: %3.1f  residual: %8.6f" % (continent_id, iteration, damping, max_change))
 
             if max_change < tolerance:
                 break
@@ -8780,16 +8778,16 @@ class ResourceMap:
         )
 
         tiles_per = xml_constraints.get("iTilesPer", 0)
-        land_tiles = 0
+        land_tiles = 0.0
         if tiles_per > 0:
-            land_tiles = num_candidate_tiles // tiles_per
+            land_tiles = num_candidate_tiles / float(tiles_per)
 
         players = (
             self.terrain.map_config.num_players
             * xml_constraints.get("iPlayer", 0)
-            // 100
+            / 100.0
         )
-        bonus_count = (base_count * (land_tiles + players)) // 100
+        bonus_count = (base_count * (land_tiles + players)) / 100.0
         abundance = getattr(
             self.terrain.map_config, "resource_quantity_multiplier", 1.0
         )
@@ -10876,12 +10874,17 @@ class StartingPlotFinder:
             base_data = self._score_base_plot(tile_index)
             if base_data is not None:
                 candidate_scores[tile_index] = base_data
+        print(
+            "PlanetSim: start finder players=%d candidates=%d"
+            % (len(players), len(candidate_scores))
+        )
 
         if len(candidate_scores) < len(players):
+            print("PlanetSim: start finder failed: too few candidates")
             return False
 
         selected = []
-        for _, player in players:
+        for player_id, player in players:
             revealed_bonuses = self._revealed_bonus_ids(player)
             ranked = []
             for tile_index, (base, bonuses, flags, peaks) in candidate_scores.items():
@@ -10917,9 +10920,18 @@ class StartingPlotFinder:
             if chosen is None and ranked:
                 chosen = self._best_scored_tile(ranked)
             if chosen is None:
+                print(
+                    "PlanetSim: start finder failed: no tile for player %d" % player_id
+                )
                 return False
-            player.setStartingPlot(self.map.plotByIndex(chosen), True)
+            chosen_plot = self.map.plotByIndex(chosen)
+            player.setStartingPlot(chosen_plot, True)
             selected.append(chosen)
+            x, y = self.map_config.get_coords_from_index(chosen)
+            print(
+                "PlanetSim: start player=%d x=%d y=%d plot_type=%d water=%s"
+                % (player_id, x, y, chosen_plot.getPlotType(), chosen_plot.isWater())
+            )
         return True
 
 
@@ -11153,6 +11165,7 @@ def assignStartingPlots():
     finder = StartingPlotFinder(
         game_context, map_config, elevation_map, terrain_map, map_ctx
     )
+    print("PlanetSim: assigning starting plots")
     if not finder.assign_starting_plots():
         print(
             "PlanetSim: start plot finder incomplete; using DLL default implementation."

@@ -34,6 +34,9 @@ class FakePlot(object):
     def isWater(self):
         return self.water
 
+    def getPlotType(self):
+        return PlotTypes.PLOT_OCEAN if self.water else PlotTypes.PLOT_LAND
+
     def isPeak(self):
         return self.peak
 

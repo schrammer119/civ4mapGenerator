@@ -28,6 +28,7 @@ Thumbs.db
 # Logs and temporary test outputs
 *.log
 /test-output/
+bugreports/
 
 # Civilization IV specific
 *.CivBeyondSwordWBSave

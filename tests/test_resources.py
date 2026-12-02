@@ -775,7 +775,48 @@ class ResourceTests(unittest.TestCase):
                     terrain_map.resources._calculate_num_bonuses_to_add(constraints, 25)
                 )
 
-        self.assertEqual([9, 12, 15], targets)
+        self.assertEqual([9, 12, 16], targets)
+
+    def test_resource_abundance_option_scales_placed_count(self):
+        constraints = {
+            "iPlayer": 0,
+            "iTilesPer": 6,
+            "iConstAppearance": 100,
+            "iRandApp1": 0,
+            "iRandApp2": 0,
+            "iRandApp3": 0,
+            "iRandApp4": 0,
+        }
+
+        placed_by_multiplier = {}
+        for multiplier in (0.5, 1.0, 1.5):
+            terrain_map = self.make_terrain_map(width=20, height=20)
+            terrain_map.map_config.resource_quantity_multiplier = multiplier
+            terrain_map.resources._can_have_bonus = (
+                lambda tile_index, resource_def: True
+            )
+            terrain_map.resources._calculate_placement_score = (
+                lambda tile_index, resource_def: 1.0
+            )
+            marble_id = terrain_map.resources._get_bonus_id("BONUS_MARBLE")
+            terrain_map.resources._add_non_unique_bonus_type(
+                {
+                    "base_resource": "BONUS_MARBLE",
+                    "xml_constraints": dict(constraints),
+                }
+            )
+            placed_by_multiplier[multiplier] = sum(
+                1 for bonus in terrain_map.resources.resource_map if bonus == marble_id
+            )
+
+        standard = float(placed_by_multiplier[1.0])
+        self.assertGreater(standard, 0)
+        self.assertLess(
+            abs(placed_by_multiplier[0.5] / standard - 0.5), 0.05, placed_by_multiplier
+        )
+        self.assertLess(
+            abs(placed_by_multiplier[1.5] / standard - 1.5), 0.05, placed_by_multiplier
+        )
 
     def test_place_single_resource_uses_eligible_tiles_for_tiles_per_target(self):
         terrain_map = self.make_terrain_map(width=5, height=5)

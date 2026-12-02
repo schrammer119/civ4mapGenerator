@@ -16,35 +16,9 @@ Core consolidation is complete, but resource verification, start-location logic,
 - Phase F.3: Add game options API
 - Phase 5.1: Basic In-Game Test
 - Phase 5.2: Test All Map Sizes
-
----
-
-## Phase 5: In-Game Testing & Stability
-
-### 5.3 Test World Wrap Settings
-
-- [ ] Test with both X and Y wrapping enabled
-- [ ] Test with only X wrapping
-- [ ] Test with only Y wrapping
-- [ ] Test with wrapping disabled
-- [ ] Verify no CTD or visual artifacts at map edges
-
-**Owner**: Manual testing
-
-### 5.4 Gameplay Balancing
-
-- [ ] Play test game, examine resource placement
-- [ ] Check biome variety across starting positions
-- [ ] Ensure no civilizations start in unplayable regions
-
-**Owner**: Balance testing
-
-### 5.5 Stress & Edge Case Testing
-
-- [ ] Test max and min sea level settings
-- [ ] Test all climate presets
-
-**Owner**: Stability testing
+- Phase 5.3: Test World Wrap Settings
+- Phase 5.4 Gameplay Balancing
+- Phase 5.5: Stress & Edge Case Testing
 
 ---
 
@@ -79,13 +53,14 @@ Core consolidation is complete, but resource verification, start-location logic,
 ## Mod TODOs
 
 - [ ] integrate with CoM mod, adding custom rules for new features, terrains, and resources
+- [ ] new vs old world resources?
 
 ### F.2 Add "old world"/"new world" functionality
 
 Some mods use an "old world" and "new world" concept. Implement a way to define two separate landmasses and assign resources and perhaps civilizations to each.
 
-- [ ] Implement a determination of which landmasses are "old" and which is "new".
-- [ ] Implement a placement rule for resources and civilizations based on landmass assignment. Remove the `continent_assignments` entry from `tests/vulture_whitelist.py` when finished.
+- [ ] Implement a determination of which landmasses are "old" and which is "new". Largest becomes "old", second largest "new". Areas must not be "passable" (same definition as pangaea breaker).
+- [ ] add custom game option for "start in old world only": this just stops civilizations from starting in the new world, do not have to start only on old world (if more continents than those 2 exist)
 - [ ] Add unit tests to verify classifications and placements.
 
 ---
