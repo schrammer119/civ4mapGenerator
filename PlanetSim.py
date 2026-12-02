@@ -76,11 +76,13 @@ def profile(func):
     if sys.version_info[0] < 3:
 
         def wrapper(*args, **kwargs):
+            """Call func without timing."""
             return func(*args, **kwargs)
 
     else:
 
         def wrapper(*args, **kwargs):
+            """Call func and print its execution time."""
             # Get function info
             func_name = getattr(func, "func_name", getattr(func, "__name__", "unknown"))
 
@@ -133,6 +135,7 @@ def copysign(x, y):
 
 
 def _any(iterable):
+    """Return True if any item in iterable is truthy."""
     for value in iterable:
         if value:
             return True
@@ -1173,6 +1176,7 @@ class MapConfig:
         """2D Perlin noise generator."""
 
         def __init__(self, seed=None):
+            """Build the permutation table, seeded if a seed is given."""
             self.p = list(xrange(256))
             if seed is not None:
                 random.seed(seed)
@@ -1180,6 +1184,7 @@ class MapConfig:
             self.p += self.p
 
         def noise(self, x, y):
+            """Return smooth 2D Perlin noise at (x, y), mapped to roughly 0 to 1."""
             grid_x, grid_y = int(math.floor(x)) & 255, int(math.floor(y)) & 255
             rel_x, rel_y = x - math.floor(x), y - math.floor(y)
             fade_x, fade_y = self._fade(rel_x), self._fade(rel_y)
@@ -1200,12 +1205,15 @@ class MapConfig:
             return (self._lerp(x1, x2, fade_y) + 1) / 2
 
         def _fade(self, t):
+            """Return the smootherstep fade curve for t in 0 to 1."""
             return t * t * t * (t * (t * 6 - 15) + 10)
 
         def _lerp(self, a, b, t):
+            """Return the linear interpolation between a and b by t."""
             return a + t * (b - a)
 
         def _grad(self, h, x, y):
+            """Return the dot product of a hashed gradient vector and (x, y)."""
             if h < 4:
                 u = x
                 v = y
@@ -1481,6 +1489,7 @@ class ElevationMap:
 
     @profile
     def __init__(self, map_constants=None):
+        """Store the MapConfig (creating one if needed) and initialize the data arrays."""
         # Use provided MapConfig or create new instance
         if map_constants is None:
             self.map_config = MapConfig()
@@ -1493,6 +1502,7 @@ class ElevationMap:
     # Public methods
 
     def is_below_sea_level(self, i):
+        """Return True if plot i's elevation is below the sea level threshold."""
         if self.elevation_map[i] < self.sea_level_threshold:
             return True
         return False
@@ -3355,7 +3365,7 @@ class ElevationMap:
 
     @profile
     def _calculate_plot_types(self):
-        # Convert elevation data to plot types
+        """Classify each plot as ocean, peak, hills, or land from elevation and prominence."""
         for i in xrange(self.map_config.num_plots):
             if self.elevation_map[i] <= self.sea_level_threshold:
                 self.plot_types[i] = PlotTypes.PLOT_OCEAN
@@ -3581,6 +3591,7 @@ class ElevationMap:
         return continent_size
 
     def _is_pangaea_sizes(self, sizes):
+        """Return True if the largest piece dominates, so the landmass counts as a Pangaea."""
         sorted_sizes = sorted(sizes, reverse=True)
         return (
             not sorted_sizes
@@ -3617,6 +3628,7 @@ class ElevationMap:
             self.new_world_id = ranked[1][0]
 
     def _is_coast_passable(self, tile_index):
+        """Return True for land, high-enough water, or water next to land."""
         if self.plot_types[tile_index] != PlotTypes.PLOT_OCEAN:
             return True
         if self.elevation_map[tile_index] > self.coast_level_threshold:
@@ -3627,6 +3639,7 @@ class ElevationMap:
         )
 
     def _flood_fill_coast_continent(self, start_tile, continent_id):
+        """Label coast tiles reachable from start_tile and return the land tile count."""
         land_count = 0
         self.coast_continent_id[start_tile] = continent_id
         stack = [start_tile]
@@ -3646,14 +3659,17 @@ class ElevationMap:
         return land_count
 
     def _land_weight(self, tile_index):
+        """Return 1 for a land plot and 0 for ocean."""
         if self.plot_types[tile_index] == PlotTypes.PLOT_OCEAN:
             return 0
         return 1
 
     def _count_land_tiles(self, tile_set):
+        """Return the number of land plots in tile_set."""
         return sum(self._land_weight(tile_index) for tile_index in tile_set)
 
     def _get_cardinal_neighbours(self, tile_index):
+        """Return in-bounds orthogonal neighbour indices of a tile."""
         return [
             neighbour
             for neighbour in (
@@ -3663,6 +3679,7 @@ class ElevationMap:
         ]
 
     def _get_all_neighbours(self, tile_index):
+        """Return in-bounds 8-connected neighbour indices of a tile."""
         return [
             neighbour
             for neighbour in (
@@ -4057,6 +4074,7 @@ class PangaeaBreaker:
     """Splits an oversized single continent into separate landmasses when the Pangaea breaker option is on."""
 
     def __init__(self, elevation_map):
+        """Store the elevation map and its MapConfig."""
         self.elevation_map = elevation_map
         self.map_config = elevation_map.map_config
 
@@ -4247,9 +4265,11 @@ class PangaeaBreaker:
         return self._get_pangaea_side_a(side_of)
 
     def _get_pangaea_side_a(self, side_of):
+        """Return the set of tiles on side 0."""
         return set(tile_index for tile_index, side in side_of.items() if side == 0)
 
     def _get_pangaea_sizes(self, side_of, component_tiles):
+        """Return the land counts of side 0 and the rest of the component."""
         side_a = self._get_pangaea_side_a(side_of)
         return [
             self.elevation_map._count_land_tiles(side_a),
@@ -4257,6 +4277,7 @@ class PangaeaBreaker:
         ]
 
     def _get_pangaea_boundary_tiles(self, side_of):
+        """Return sorted tiles with an orthogonal neighbour on the other side."""
         return sorted(
             tile_index
             for tile_index, side in side_of.items()
@@ -4290,6 +4311,7 @@ class PangaeaBreaker:
             side_of[tile_index] = 1 - side
 
     def _get_seam_length(self, side_a, component_tiles):
+        """Return the seam cost between side_a and the rest of component_tiles."""
         pairs = (
             (tile_index, neighbour)
             for tile_index in side_a
@@ -7733,7 +7755,10 @@ class ClimateMap:
 
 
 class FeatureMap:
+    """Places primary features from biome definitions, then secondary features such as flood plains and oases."""
+
     def __init__(self, terrain_map):
+        """Bind the terrain, elevation, climate, and constraint data, then allocate the feature map."""
         self.terrain = terrain_map
         self.game_context = terrain_map.game_context
         self.map_config = terrain_map.map_config
@@ -8434,6 +8459,7 @@ class ResourceMap:
     river_side_map = None
 
     def __init__(self, terrain):
+        """Allocate the per-plot resource, area, and placement arrays for a terrain map."""
         self.terrain = terrain
         self.resource_map = [-1] * terrain.map_config.num_plots
         self.resource_targets = {}
@@ -10223,6 +10249,7 @@ class TerrainMap:
         """Reproduce CvPlot::updateRiverCrossing for one tile and direction."""
 
         def is_water(index):
+            """Return True if index is an in-bounds ocean plot."""
             return (
                 index != -1
                 and self.elevation_map.plot_types[index] == PlotTypes.PLOT_OCEAN
@@ -10677,6 +10704,7 @@ class StartingPlotFinder:
     def __init__(
         self, game_context, map_config, elevation_map, terrain_map, map_context
     ):
+        """Cache the strategic bonus and civilization IDs known to the game."""
         self.game_context = game_context
         self.map_config = map_config
         self.elevation_map = elevation_map
@@ -10694,6 +10722,7 @@ class StartingPlotFinder:
         )
 
     def _plot_bonus(self, plot, tile_index):
+        """Return the plot's bonus type, falling back to the resource map."""
         try:
             bonus_id = plot.getBonusType(-1)
         except TypeError:
@@ -10705,6 +10734,7 @@ class StartingPlotFinder:
         return bonus_id
 
     def _area_size(self, plot):
+        """Return the tile count of the plot's area, or 0 if unavailable."""
         try:
             area = plot.area()
             if area is not None:
@@ -10714,6 +10744,7 @@ class StartingPlotFinder:
         return 0
 
     def _is_coastal(self, tile_index):
+        """Return True if the tile borders ocean that is not a lake."""
         for direction in xrange(1, 9):
             neighbour = self.map_config.neighbours[tile_index][direction]
             if (
@@ -10727,6 +10758,7 @@ class StartingPlotFinder:
         return False
 
     def _revealed_bonus_ids(self, player):
+        """Return the bonus IDs whose reveal tech the player's team knows."""
         bonus_ids = set()
         try:
             team = self.game_context.getTeam(player.getTeam())
@@ -10739,6 +10771,7 @@ class StartingPlotFinder:
         return bonus_ids
 
     def _score_yields(self, plot):
+        """Return the weighted sum of the plot's best natural yields."""
         score = 0.0
         for yield_type, weight in zip(
             STARTING_YIELD_TYPES, self.map_config.starting_yield_weights
@@ -10749,6 +10782,7 @@ class StartingPlotFinder:
         return score
 
     def _score_base_plot(self, tile_index):
+        """Score a tile and its radius from yields, bonuses, and terrain; None for water or peaks."""
         x, y = self.map_config.get_coords_from_index(tile_index)
         center = self.map.plotByIndex(tile_index)
         if center.isWater() or center.isPeak():
@@ -10816,6 +10850,7 @@ class StartingPlotFinder:
     def _score_civilization(
         self, player, tile_index, base, bonuses, flags, peaks, revealed_bonuses
     ):
+        """Add the civilization's bias to a base plot score."""
         civilization_name = self.civilization_ids.get(player.getCivilizationType())
         profile = self.map_config.starting_civilization_biases.get(
             civilization_name, {}
@@ -10867,6 +10902,7 @@ class StartingPlotFinder:
         return score
 
     def _distance(self, first_index, second_index):
+        """Return the wrapped Euclidean distance between two tile indices."""
         first_x, first_y = self.map_config.get_coords_from_index(first_index)
         second_x, second_y = self.map_config.get_coords_from_index(second_index)
         dx, dy = self.map_config.get_wrapped_distance(
@@ -10875,6 +10911,7 @@ class StartingPlotFinder:
         return math.sqrt(dx * dx + dy * dy)
 
     def _best_scored_tile(self, ranked):
+        """Return the highest-scoring tile, preferring the lower index on ties."""
         best_tile_index, best_score = ranked[0]
         for tile_index, score in ranked[1:]:
             if score > best_score or (
@@ -10902,6 +10939,7 @@ class StartingPlotFinder:
         return old_world_scores
 
     def assign_starting_plots(self):
+        """Assign each living player a start plot, returning False if there are too few candidates."""
         players = []
         for player_id in xrange(self.game_context.getMAX_CIV_PLAYERS()):
             player = self.game_context.getPlayer(player_id)
@@ -11043,18 +11081,22 @@ def getCustomMapOptionDefault(args_list):
 
 
 def getWrapX():
+    """Return True if the world wrap option wraps east-west."""
     return CyMap().getCustomMapOption(WORLD_WRAP_OPTION_ID) in (1, 2)
 
 
 def getWrapY():
+    """Return True if the world wrap option wraps north-south."""
     return CyMap().getCustomMapOption(WORLD_WRAP_OPTION_ID) == 2
 
 
 def getTopLatitude():
+    """Return the northern latitude limit of the map."""
     return TOP_LATITUDE
 
 
 def getBottomLatitude():
+    """Return the southern latitude limit of the map."""
     return BOTTOM_LATITUDE
 
 

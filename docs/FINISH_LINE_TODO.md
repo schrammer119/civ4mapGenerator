@@ -18,34 +18,7 @@
 - Phase 5.3: Test World Wrap Settings
 - Phase 5.4 Gameplay Balancing
 - Phase 5.5: Stress & Edge Case Testing
-
----
-
-## Phase 6: Final Polish & Release
-
-### 6.1 Add In-Game Help Text
-
-- [ ] Add docstrings explaining PlanetSim features
-- [ ] Document tunable MapConfig parameters for mod users
-
-**Owner**: Documentation
-
-### 6.2 Create User Guide
-
-- [ ] Document parameter tuning guide
-- [ ] Add guide for modders to include in mod packs
-
-**Owner**: Documentation
-
-### 6.3 Commit & Release
-
-- [ ] Verify all code committed to master
-- [ ] Tag release version (e.g., v1.0.0)
-- [ ] Update README with release date and features
-- [ ] Prepare release notes
-- [ ] Verify PlanetSim.py is the only required file
-
-**Owner**: Release management
+- Phase 6: Final Polish & Release
 
 ---
 

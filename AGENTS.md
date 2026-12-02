@@ -37,7 +37,7 @@ Consult these when needed:
 - `addFeatures()` applies generated features.
 - `addBonuses()` applies `TerrainMap.resource_map`.
 
-The pipeline uses plate generation, elevation effects, Pangaea breaking (balanced projection seam, random boundary walk, and rift), climate and rainfall percentiles, river/lake generation, biome assignment, feature placement, XML-driven bonus constraints, and weighted start-plot selection. Old-world/new-world classification is not implemented.
+The pipeline uses plate generation, elevation effects, Pangaea breaking (balanced projection seam, random boundary walk, and rift), climate and rainfall percentiles, river/lake generation, biome assignment, feature placement, XML-driven bonus constraints, and weighted start-plot selection. The second-largest coast continent is marked as the new world (`ElevationMap.new_world_id`); the "Old world only" start option keeps civilizations out of it.
 
 ## Shared utilities
 
