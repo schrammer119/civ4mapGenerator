@@ -1,7 +1,5 @@
 # PlanetSim - Finish Line TODO
 
-Core consolidation is complete, but resource verification, start-location logic, and in-game validation remain incomplete.
-
 ---
 
 ## Phases Complete
@@ -13,6 +11,7 @@ Core consolidation is complete, but resource verification, start-location logic,
 - Phase 3: Complete Resource & Bonus Placement with Visualization
 - Phase 4: Unit Testing Framework
 - Phase F.1: Implement start location based on civilization
+- Phase F.2: Add "old world"/"new world" functionality
 - Phase F.3: Add game options API
 - Phase 5.1: Basic In-Game Test
 - Phase 5.2: Test All Map Sizes
@@ -54,14 +53,6 @@ Core consolidation is complete, but resource verification, start-location logic,
 
 - [ ] integrate with CoM mod, adding custom rules for new features, terrains, and resources
 - [ ] new vs old world resources?
-
-### F.2 Add "old world"/"new world" functionality
-
-Some mods use an "old world" and "new world" concept. Implement a way to define two separate landmasses and assign resources and perhaps civilizations to each.
-
-- [ ] Implement a determination of which landmasses are "old" and which is "new". Largest becomes "old", second largest "new". Areas must not be "passable" (same definition as pangaea breaker).
-- [ ] add custom game option for "start in old world only": this just stops civilizations from starting in the new world, do not have to start only on old world (if more continents than those 2 exist)
-- [ ] Add unit tests to verify classifications and placements.
 
 ---
 

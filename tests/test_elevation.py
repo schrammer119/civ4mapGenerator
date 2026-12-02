@@ -149,6 +149,51 @@ class ElevationBehaviorTests(unittest.TestCase):
         )
         self.assertFalse(elevation_map.is_pangaea)
 
+    def test_new_world_is_second_largest_coast_continent(self):
+        elevation_map = make_elevation_map(width=7, height=3)
+        elevation_map.plot_types = [PlotTypes.PLOT_OCEAN] * 21
+        for y in range(3):
+            for x in range(2):
+                elevation_map.plot_types[y * 7 + x] = PlotTypes.PLOT_LAND
+        for y in range(2):
+            elevation_map.plot_types[y * 7 + 5] = PlotTypes.PLOT_LAND
+
+        elevation_map._calculate_coast_continent_ids()
+        elevation_map._calculate_new_world_id()
+
+        self.assertEqual(
+            elevation_map.coast_continent_id[5], elevation_map.new_world_id
+        )
+        self.assertNotEqual(
+            elevation_map.coast_continent_id[0], elevation_map.new_world_id
+        )
+
+    def test_new_world_is_unset_without_a_second_coast_continent(self):
+        elevation_map = make_elevation_map(width=4, height=3)
+        elevation_map.plot_types = [PlotTypes.PLOT_OCEAN] * 12
+        elevation_map.plot_types[0] = PlotTypes.PLOT_LAND
+
+        elevation_map._calculate_coast_continent_ids()
+        elevation_map._calculate_new_world_id()
+
+        self.assertEqual(-1, elevation_map.new_world_id)
+
+    def test_equal_coast_continents_make_the_later_one_new_world(self):
+        elevation_map = make_elevation_map(width=7, height=3)
+        elevation_map.plot_types = [PlotTypes.PLOT_OCEAN] * 21
+        elevation_map.plot_types[7] = PlotTypes.PLOT_LAND
+        elevation_map.plot_types[11] = PlotTypes.PLOT_LAND
+
+        elevation_map._calculate_coast_continent_ids()
+        elevation_map._calculate_new_world_id()
+
+        self.assertEqual(
+            elevation_map.coast_continent_id[11], elevation_map.new_world_id
+        )
+        self.assertNotEqual(
+            elevation_map.coast_continent_id[7], elevation_map.new_world_id
+        )
+
     def test_pangaea_breaker_selects_a_balanced_deep_ocean_rift(self):
         elevation_map = make_narrow_neck_map()
         breaker = PangaeaBreaker(elevation_map)

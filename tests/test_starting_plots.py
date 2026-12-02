@@ -175,7 +175,10 @@ class StartingPlotFinderTests(unittest.TestCase):
         self.elevation_map = type(
             "Elevation",
             (object,),
-            {"plot_types": [PlotTypes.PLOT_LAND] * self.map_config.num_plots},
+            {
+                "plot_types": [PlotTypes.PLOT_LAND] * self.map_config.num_plots,
+                "new_world_id": -1,
+            },
         )()
         self.terrain_map = type(
             "Terrain",
@@ -304,6 +307,34 @@ class StartingPlotFinderTests(unittest.TestCase):
         first = plots.index(human.assigned_plots[0])
         second = plots.index(ai.assigned_plots[0])
         self.assertGreaterEqual(self.finder._distance(first, second), 10.0)
+
+    def test_old_world_only_keeps_starts_out_of_the_new_world(self):
+        ai = FakePlayer(0, 101)
+        plots = self.make_finder(players=[ai])
+        self.map_config.start_in_old_world_only = True
+        self.elevation_map.coast_continent_id = [
+            1 if self.map_config.get_coords_from_index(index)[0] < 14 else 0
+            for index in range(self.map_config.num_plots)
+        ]
+        self.elevation_map.new_world_id = 1
+
+        self.assertTrue(self.finder.assign_starting_plots())
+
+        x, _ = self.map_config.get_coords_from_index(plots.index(ai.assigned_plots[0]))
+        self.assertGreaterEqual(x, 14)
+
+    def test_old_world_only_falls_back_when_too_few_old_world_starts(self):
+        ai = FakePlayer(0, 101)
+        human = FakePlayer(1, 101, human=True)
+        self.make_finder(players=[ai, human])
+        self.map_config.start_in_old_world_only = True
+        self.elevation_map.coast_continent_id = [1] * self.map_config.num_plots
+        self.elevation_map.coast_continent_id[0] = 0
+        self.elevation_map.new_world_id = 1
+
+        self.assertTrue(self.finder.assign_starting_plots())
+        self.assertEqual(1, len(ai.assigned_plots))
+        self.assertEqual(1, len(human.assigned_plots))
 
     def test_best_scored_tile_prefers_high_score_then_lowest_index(self):
         self.make_finder()

@@ -44,6 +44,7 @@ CUSTOM_OPTION_SELECTIONS = {
     "Resource abundance:": "Standard",
     "Starting locations:": "Civilization-aware",
     "World wrap:": "Cylinder",
+    "Starting world:": "Anywhere",
 }
 
 # Grid sizes and sea level changes are unverified; check against the game XML.

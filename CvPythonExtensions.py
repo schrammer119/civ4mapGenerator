@@ -332,7 +332,7 @@ class CyBonusClassInfo:
 
 
 class CyMap:
-    custom_map_options = (1, 1, 1, 1)
+    custom_map_options = (1, 1, 1, 1, 1)
 
     def getGridWidth(self):
         return 36 * 4

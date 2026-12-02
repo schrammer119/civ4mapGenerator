@@ -55,13 +55,16 @@ class CallbackTests(unittest.TestCase):
         ) = self.original_globals
 
     def test_custom_map_option_callbacks_expose_schema_and_defaults(self):
-        self.assertEqual(4, PlanetSim.getNumCustomMapOptions())
+        self.assertEqual(5, PlanetSim.getNumCustomMapOptions())
         self.assertEqual("Pangaea breaker:", PlanetSim.getCustomMapOptionName((0,)))
         self.assertEqual(3, PlanetSim.getNumCustomMapOptionValues((1,)))
         self.assertEqual(
             "Civilization-aware", PlanetSim.getCustomMapOptionDescAt((2, 1))
         )
-        self.assertEqual(0, PlanetSim.getCustomMapOptionDefault((0,)))
+        self.assertEqual("Starting world:", PlanetSim.getCustomMapOptionName((4,)))
+        self.assertEqual("Old world only", PlanetSim.getCustomMapOptionDescAt((4, 1)))
+        self.assertEqual(1, PlanetSim.getCustomMapOptionDefault((0,)))
+        self.assertEqual(1, PlanetSim.getCustomMapOptionDefault((4,)))
         self.assertFalse(PlanetSim.isRandomCustomMapOption((0,)))
         self.assertEqual("", PlanetSim.getCustomMapOptionName((99,)))
         self.assertEqual(0, PlanetSim.getNumCustomMapOptionValues((99,)))

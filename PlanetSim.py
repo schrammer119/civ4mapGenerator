@@ -32,10 +32,11 @@ STARTING_YIELD_TYPES = (
 )
 
 CUSTOM_MAP_OPTIONS = (
-    ("Pangaea breaker:", ("Off", "On"), 0),
+    ("Pangaea breaker:", ("Off", "On"), 1),
     ("Resource abundance:", ("Sparse", "Standard", "Abundant"), 1),
     ("Starting locations:", ("Standard", "Civilization-aware"), 1),
     ("World wrap:", ("Flat", "Cylinder", "Toroid"), 1),
+    ("Starting world:", ("Anywhere", "Old world only"), 1),
 )
 WORLD_WRAP_OPTION_ID = 3
 TOP_LATITUDE = 70.0
@@ -613,11 +614,12 @@ class MapConfig:
         self.starting_min_distance = 10.0
         self.starting_island_min_area_size = 12
         self.starting_island_area_divisor = 20
-        custom_map_options = getattr(self, "custom_map_options", [1, 1, 1])
+        custom_map_options = getattr(self, "custom_map_options", [1, 1, 1, 1, 1])
         if custom_map_options[2]:
             self.starting_civilization_weight_multiplier = 10.0
         else:
             self.starting_civilization_weight_multiplier = 0.0
+        self.start_in_old_world_only = bool(custom_map_options[4])
         self.starting_civilization_latitude_weight = 2
         self.starting_civilization_latitude_scale = 25.0
         self.starting_civilization_biases = {
@@ -1475,6 +1477,8 @@ class MapConfig:
 
 
 class ElevationMap:
+    """Generates plate-based elevation, plot types, ocean basins, and continent IDs."""
+
     @profile
     def __init__(self, map_constants=None):
         # Use provided MapConfig or create new instance
@@ -1584,7 +1588,11 @@ class ElevationMap:
         self._calculate_elevation_effects()
         self._calculate_continent_ids()
         if self.map_config.enable_pangaea_breaker:
+            # break_pangaea always leaves coast_continent_id current.
             PangaeaBreaker(self).break_pangaea()
+        else:
+            self._calculate_coast_continent_ids()
+        self._calculate_new_world_id()
 
     @profile
     def _generate_continental_plates(self):
@@ -3597,6 +3605,17 @@ class ElevationMap:
                 )
                 continent_counter += 1
 
+    def _calculate_new_world_id(self):
+        """Mark the second-largest coast continent as the new world, or -1 if none."""
+        self.new_world_id = -1
+        ranked = sorted(
+            self.coast_continent_sizes.items(),
+            key=lambda item: (item[1], -item[0]),
+            reverse=True,
+        )
+        if len(ranked) > 1 and ranked[1][1] > 0:
+            self.new_world_id = ranked[1][0]
+
     def _is_coast_passable(self, tile_index):
         if self.plot_types[tile_index] != PlotTypes.PLOT_OCEAN:
             return True
@@ -4035,6 +4054,8 @@ class ElevationMap:
 
 
 class PangaeaBreaker:
+    """Splits an oversized single continent into separate landmasses when the Pangaea breaker option is on."""
+
     def __init__(self, elevation_map):
         self.elevation_map = elevation_map
         self.map_config = elevation_map.map_config
@@ -8408,6 +8429,8 @@ class FeatureMap:
 
 
 class ResourceMap:
+    """Places bonus resources under XML constraints, with nearby-resource score decay."""
+
     river_side_map = None
 
     def __init__(self, terrain):
@@ -9073,6 +9096,8 @@ class ResourceMap:
 
 
 class TerrainMap:
+    """Assigns climate-driven terrain types to each plot."""
+
     @profile
     def __init__(
         self, game_context=None, config=None, elevation_map=None, climate_map=None
@@ -10859,6 +10884,23 @@ class StartingPlotFinder:
                 best_score = score
         return best_tile_index
 
+    def _restrict_to_old_world(self, candidate_scores, player_count):
+        """Drop new-world candidates unless that leaves too few for the players."""
+        if not self.map_config.start_in_old_world_only:
+            return candidate_scores
+        new_world_id = self.elevation_map.new_world_id
+        if new_world_id < 0:
+            return candidate_scores
+        old_world_scores = dict(
+            (tile_index, data)
+            for tile_index, data in candidate_scores.items()
+            if self.elevation_map.coast_continent_id[tile_index] != new_world_id
+        )
+        if len(old_world_scores) < player_count:
+            print("PlanetSim: too few old-world starts; allowing the new world.")
+            return candidate_scores
+        return old_world_scores
+
     def assign_starting_plots(self):
         players = []
         for player_id in xrange(self.game_context.getMAX_CIV_PLAYERS()):
@@ -10874,6 +10916,7 @@ class StartingPlotFinder:
             base_data = self._score_base_plot(tile_index)
             if base_data is not None:
                 candidate_scores[tile_index] = base_data
+        candidate_scores = self._restrict_to_old_world(candidate_scores, len(players))
         print(
             "PlanetSim: start finder players=%d candidates=%d"
             % (len(players), len(candidate_scores))
