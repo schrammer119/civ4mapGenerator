@@ -53,7 +53,7 @@ Set in `_initialize_climate_parameters()`.
 | `max_plume_distance` | 30 | How far a warm or cold water plume travels from its source. |
 | `maritime_strength` | 0.9 | Ocean temperature influence on coastal land (0 to 1). |
 | `maritime_influence_distance` | 5 | Tiles inland that ocean temperatures reach. |
-| `distance_decay` | 0.6 | How quickly the maritime effect fades with distance from the coast. |
+| `distance_decay` | 0.6 | Maritime effect multiplier per tile inland beyond the coast (coastal land gets the full effect). |
 | `qg_hadley_strength` | 2e11 | Tropical heating strength in the wind model. |
 
 ### Rainfall
@@ -77,6 +77,7 @@ Set in `_initialize_climate_parameters()`.
 | `river_target_count_standard` | 30 | Target number of major rivers on a standard map. |
 | `river_min_basin_size` | 8 | Smallest basin that can produce a river. |
 | `river_glacial_category_weight` | 0.3 | Fraction of rivers given to glacial-fed systems, allocated first. |
+| `river_glacial_temperature_percentile` | 0.3 | Land colder than this temperature percentile counts toward a glacial-fed basin. |
 | `river_flow_perturbation` | 50.0 | Penalty for straight-line flow. Higher values give more winding rivers. |
 | `lake_target_count` | 9 | Target number of lakes on a standard map. |
 | `lake_max_growth_size` | 9 | Maximum tiles per lake (game constraint). |

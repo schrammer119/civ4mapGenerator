@@ -6,6 +6,64 @@ from tests.test_map_config import make_map_config
 
 
 class HydrologyBehaviorTests(unittest.TestCase):
+    def test_short_river_keeps_its_trunk_when_split_target_is_unmet(self):
+        climate_map = object.__new__(ClimateMap)
+        climate_map.map_config = SimpleNamespace(river_desired_length_to_split=8.0)
+        network = [(0, 1, 10.0), (1, 2, 10.0)]
+
+        threshold = climate_map.find_optimal_threshold_efficient(network, 10.0)
+
+        self.assertLessEqual(threshold, 10.0)
+        self.assertEqual(network, [seg for seg in network if seg[2] >= threshold])
+
+    def test_glacial_rivers_use_temperature_percentiles(self):
+        map_config = make_map_config(width=2, height=2)
+        map_config.river_glacial_temperature_percentile = 0.3
+        map_config.glacial_peak_count_score = 10
+        climate_map = object.__new__(ClimateMap)
+        climate_map.map_config = map_config
+        climate_map.elevation_map = SimpleNamespace(
+            plot_types=[PlotTypes.PLOT_PEAK] + [PlotTypes.PLOT_LAND] * 3
+        )
+        climate_map.temperature_map = [-10.0] * 4  # freezing in Celsius
+        climate_map.temperature_percentiles = [0.9] * 4  # but warm for this map
+        climate_map.watershed_database = {7: {"nodes": [2], "glacial": False}}
+
+        self.assertEqual([], climate_map.select_glacial_rivers_for_continent([7], 1))
+
+        climate_map.temperature_percentiles = [0.1] * 4
+        self.assertEqual([7], climate_map.select_glacial_rivers_for_continent([7], 1))
+
+    def test_elevation_source_bonus_goes_to_the_top_quarter_of_land_nodes(self):
+        map_config = make_map_config(width=9, height=1)
+        map_config.river_distance_flow_bonus = 0.0
+        map_config.river_elevation_source_bonus = 1.0
+        map_config.river_peak_source_bonus = 0.0
+        map_config.river_hill_source_bonus = 0.0
+        map_config.river_min_basin_size = 1
+        climate_map = object.__new__(ClimateMap)
+        climate_map.map_config = map_config
+        climate_map.elevation_map = SimpleNamespace(
+            plot_types=[PlotTypes.PLOT_LAND] * 9
+        )
+        climate_map.node_elevations = [
+            0.0,
+            10.0,
+            20.0,
+            30.0,
+            40.0,
+            50.0,
+            60.0,
+            70.0,
+            80.0,
+        ]
+        climate_map.initial_node_flows = [0.0] * 9
+        climate_map.watershed_database = {}
+
+        climate_map.calculate_enhanced_flow_accumulation({})
+
+        self.assertEqual([0.0] * 7 + [10.0, 20.0], climate_map.enhanced_flows)
+
     def test_watershed_discovery_breaks_cycles_and_assigns_all_nodes(self):
         map_config = make_map_config(width=3, height=1)
         map_config.get_node_intersecting_tiles_from_index = lambda node_index: []

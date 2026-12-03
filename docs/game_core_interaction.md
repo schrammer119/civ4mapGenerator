@@ -40,6 +40,10 @@ The script keeps its own copies in module globals: `elevation_map`, `climate_map
 3. River adjacency. River edges are set in step 3, so `plot.isRiverSide()` is correct from step 6 onward. Before the `river_side_map` handoff, `ResourceMap` used the script's own adjacency check, which ran before rivers existed. That caused the earlier `bNoRiverSide` bug.
 4. Same-callback reads. `ClimateMap` and `TerrainMap` both run inside `generateTerrainTypes()`, before the engine applies anything. They must read the script's own arrays (`elevation_map`, `climate_map`), not the game core.
 
+## Random seed
+
+`beforeGeneration()` seeds Python's `random` from two `CyGame.getMapRandNum` draws (the engine's synchronized map random), so every machine in a multiplayer game builds the same map from the game's map seed. Code that needs its own stream, such as `MapConfig.Perlin2D` with a seed, uses a private `random.Random` and leaves the shared stream alone.
+
 ## Cost
 
 Each callback that touches the game loops over every plot and calls `CyPlot` methods. Reading the game core inside the climate and terrain stages would add many calls to hot loops, so those stages use script arrays. AGENTS.md ranks efficiency second.

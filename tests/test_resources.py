@@ -610,14 +610,22 @@ class ResourceTests(unittest.TestCase):
 
     def test_elevation_range_accepts_inclusive_normalized_values_only(self):
         terrain_map = self.make_terrain_map()
-        terrain_map.elevation_map.above_sea_level_map[0] = 0.25
+        elevation = terrain_map.scoring_factors["elevation"]
+        elevation[0] = 0.25
         rule = {"condition": "elevation_range", "elevation_range": (0.25, 0.75)}
         self.assertEqual(1.0, terrain_map.resources._evaluate_placement_rule(0, rule))
 
-        terrain_map.elevation_map.above_sea_level_map[0] = 0.75
+        elevation[0] = 0.75
         self.assertEqual(1.0, terrain_map.resources._evaluate_placement_rule(0, rule))
-        terrain_map.elevation_map.above_sea_level_map[0] = 0.7501
+        elevation[0] = 0.7501
         self.assertEqual(0.0, terrain_map.resources._evaluate_placement_rule(0, rule))
+
+    def test_elevation_range_ignores_raw_metres(self):
+        terrain_map = self.make_terrain_map()
+        terrain_map.elevation_map.above_sea_level_map[0] = 2000.0
+        terrain_map.scoring_factors["elevation"][0] = 0.5
+        rule = {"elevation_range": (0.4, 1.0)}
+        self.assertEqual(1.0, terrain_map.resources._evaluate_placement_rule(0, rule))
 
     def test_biome_filter_is_a_soft_placement_preference(self):
         terrain_map = self.make_terrain_map(width=2, height=1)

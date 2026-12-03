@@ -1,7 +1,16 @@
-# PlanetSim - Civilization IV Map Generator
-# A sophisticated map generator using plate tectonics and climate models
-# to create natural, organic, earth-like maps
-# created by: Schramm - 2025
+"""
+PlanetSim - Civilization IV Map Generator
+
+Created by Schramm, 2025. This map generator uses realistic geological and
+climatic processes to create natural-looking worlds with:
+- Plate tectonic simulation for continental formation
+- Climate modeling for realistic biome placement
+- Natural river systems and mountain ranges
+- Balanced gameplay while maintaining realism
+"""
+
+# Civ IV runs Python 2, where int / int truncates; the tests run Python 3.
+from __future__ import division
 
 from collections import deque
 from CvPythonExtensions import *
@@ -9,17 +18,6 @@ import math
 import random
 import sys
 import time
-
-"""
-PlanetSim Map Script
-
-This map generator uses realistic geological and climatic processes to create
-natural-looking worlds with:
-- Plate tectonic simulation for continental formation
-- Climate modeling for realistic biome placement
-- Natural river systems and mountain ranges
-- Balanced gameplay while maintaining realism
-"""
 
 if sys.version_info[0] >= 3:
     # Python 3: xrange doesn't exist, so we alias it to range
@@ -41,6 +39,8 @@ CUSTOM_MAP_OPTIONS = (
 WORLD_WRAP_OPTION_ID = 3
 TOP_LATITUDE = 70.0
 BOTTOM_LATITUDE = -70.0
+# CvRandom::get takes an unsigned short, so the seed is built from two draws.
+MAP_SEED_RANGE = 65535
 
 # (temperature gamma, rainfall gamma) per game climate setting. Below 1 warms or wets percentiles; above 1 cools or dries them.
 CLIMATE_GAMMAS = {
@@ -552,6 +552,9 @@ class MapConfig:
         self.river_glacial_category_weight = (
             0.3  # Fraction of rivers allocated to glacial-fed systems (allocated first)
         )
+        self.river_glacial_temperature_percentile = (
+            0.3  # Land tiles colder than this percentile count as glacial
+        )
         self.river_length_category_weight = 0.4
         self.river_desired_length_to_split = 8.0
         self.glacial_peak_count_score = 10
@@ -926,7 +929,7 @@ class MapConfig:
         return max(dx, dy) + min(dx, dy) // 2
 
     def get_tiles_in_radius(self, center_tile, radius):
-        """Get all tiles within radius of center tile"""
+        """Get all tiles within radius of center tile, honoring map wrapping."""
         tiles = []
         center_x = center_tile % self.num_plots_x
         center_y = center_tile // self.num_plots_x
@@ -934,11 +937,9 @@ class MapConfig:
         for dy in xrange(-radius, radius + 1):
             for dx in xrange(-radius, radius + 1):
                 if dx * dx + dy * dy <= radius * radius:
-                    x = (center_x + dx) % self.num_plots_x
-                    y = center_y + dy
-                    if 0 <= y < self.num_plots_y:
-                        tile_index = y * self.num_plots_x + x
-                        tiles.append(tile_index)
+                    x, y = self.wrap_coordinates(center_x + dx, center_y + dy)
+                    if x >= 0 and y >= 0:
+                        tiles.append(y * self.num_plots_x + x)
 
         return tiles
 
@@ -1176,11 +1177,12 @@ class MapConfig:
         """2D Perlin noise generator."""
 
         def __init__(self, seed=None):
-            """Build the permutation table, seeded if a seed is given."""
+            """Build the permutation table from its own seeded generator, or the shared one."""
             self.p = list(xrange(256))
-            if seed is not None:
-                random.seed(seed)
-            random.shuffle(self.p)
+            if seed is None:
+                random.shuffle(self.p)
+            else:
+                random.Random(seed).shuffle(self.p)
             self.p += self.p
 
         def noise(self, x, y):
@@ -1447,12 +1449,6 @@ class MapConfig:
             self.bonus_id_to_string[bonus_id] = data["type_string"]
 
     # Utility functions for XML integration
-    def get_feature_id(self, feature_string):
-        """Convert feature string to game ID, with error handling"""
-        if feature_string is None:
-            return -1
-        return self.game_context.getInfoTypeForString(feature_string)
-
     def get_terrain_string_from_id(self, terrain_id):
         """Convert terrain ID back to string for comparison"""
         return self.terrain_id_to_string.get(terrain_id, None)
@@ -1735,11 +1731,12 @@ class ElevationMap:
         if coord_key in cache:
             return cache[coord_key]
 
-        min_distance = 1e999
+        min_distance = None
         for seed in continent["seeds"]:
             dx, dy = self.map_config.get_wrapped_distance(x, y, seed["x"], seed["y"])
             distance = math.sqrt(dx * dx + dy * dy)
-            min_distance = min(min_distance, distance)
+            if min_distance is None or distance < min_distance:
+                min_distance = distance
 
         # Simple cache - limit size to prevent memory bloat
         if len(cache) < 1000:  # Reasonable limit for Python 2.4
@@ -1754,10 +1751,10 @@ class ElevationMap:
 
         # Optimized nearest seed finding using Manhattan distance approximation
         nearest_seed = None
-        min_manhattan = 1e999
+        min_manhattan = None
         for seed in continent["seeds"]:
             manhattan = abs(x - seed["x"]) + abs(y - seed["y"])
-            if manhattan < min_manhattan:
+            if min_manhattan is None or manhattan < min_manhattan:
                 min_manhattan = manhattan
                 nearest_seed = seed
 
@@ -2534,8 +2531,6 @@ class ElevationMap:
             max_x = max(max_x, tile_col)
 
         # Pass 2: Vertical accumulation (V velocity effects)
-        min_val = 1e999
-
         for x in xrange(int(min_x), int(max_x) + 1):
             col_sum = 0.0
             for y in xrange(int(min_y), int(max_y) + 1):
@@ -2552,13 +2547,10 @@ class ElevationMap:
                     local_idx = tile_to_local[tile_idx]
                     elevations[local_idx] += col_sum
 
-                    # Track minimum for normalization
-                    min_val = min(min_val, elevations[local_idx])
-
         # Pass 3: Normalize to ensure minimum is 0
-        if min_val != 1e999:
-            for i in xrange(len(elevations)):
-                elevations[i] -= min_val
+        min_val = min(elevations)
+        for i in xrange(len(elevations)):
+            elevations[i] -= min_val
 
         return elevations
 
@@ -2579,28 +2571,28 @@ class ElevationMap:
 
         # Find valid neighbours on same continent
         if (
-            neighbours[self.map_config.E] > 0
+            neighbours[self.map_config.E] >= 0
             and self.plate_id[neighbours[self.map_config.E]] == continent_id
         ):
             east_neighbour = neighbours[self.map_config.E]
         else:
             east_neighbour = -1
         if (
-            neighbours[self.map_config.W] > 0
+            neighbours[self.map_config.W] >= 0
             and self.plate_id[neighbours[self.map_config.W]] == continent_id
         ):
             west_neighbour = neighbours[self.map_config.W]
         else:
             west_neighbour = -1
         if (
-            neighbours[self.map_config.N] > 0
+            neighbours[self.map_config.N] >= 0
             and self.plate_id[neighbours[self.map_config.N]] == continent_id
         ):
             north_neighbour = neighbours[self.map_config.N]
         else:
             north_neighbour = -1
         if (
-            neighbours[self.map_config.S] > 0
+            neighbours[self.map_config.S] >= 0
             and self.plate_id[neighbours[self.map_config.S]] == continent_id
         ):
             south_neighbour = neighbours[self.map_config.S]
@@ -2710,6 +2702,13 @@ class ElevationMap:
         """Process all tectonic boundaries to create realistic mountain ranges and rifts"""
         self.elevation_boundary_map = [0.0] * self.map_config.num_plots
         boundary_interactions = self._collect_boundary_interactions()
+        # Roughness depends only on position, so compute it once per tile
+        self.fractal_roughness_map = [
+            self._calculate_fractal_roughness(
+                i % self.map_config.num_plots_x, i // self.map_config.num_plots_x
+            )
+            for i in xrange(self.map_config.num_plots)
+        ]
 
         for boundary in boundary_interactions:
             self._process_single_boundary(boundary)
@@ -2998,10 +2997,8 @@ class ElevationMap:
                 if i == 0 and j == 0:
                     continue
 
-                target_x, target_y = self.map_config.wrap_coordinates(x + i, y + j)
-                target_index = target_y * self.map_config.num_plots_x + target_x
-
-                if target_index < 0 or target_index >= self.map_config.num_plots:
+                target_index = self.map_config.get_index_from_coords(x + i, y + j)
+                if target_index < 0:
                     continue
 
                 distance = math.sqrt(i**2 + j**2)
@@ -3009,7 +3006,7 @@ class ElevationMap:
                     continue
 
                 # Multi-octave noise for fractal complexity
-                roughness = self._calculate_fractal_roughness(target_x, target_y)
+                roughness = self.fractal_roughness_map[target_index]
 
                 # Scale by distance and boundary type
                 distance_factor = 1.0 - (distance / extent)
@@ -3036,54 +3033,25 @@ class ElevationMap:
         return roughness
 
     def _create_transform_fault(self, boundary):
-        """Create a linear transform fault with characteristic features"""
-        start_index = boundary["tile"]
-        end_index = boundary["neighbour_tile"]
+        """Cut a fault valley into the boundary tile with pressure ridges on both sides."""
+        fault_index = boundary["tile"]
+        neighbour_index = boundary["neighbour_tile"]
         intensity = boundary["intensity"]
 
-        start_x = start_index % self.map_config.num_plots_x
-        start_y = start_index // self.map_config.num_plots_x
-        end_x = end_index % self.map_config.num_plots_x
-        end_y = end_index // self.map_config.num_plots_x
-
-        # Calculate fault direction and length
-        dx, dy = self.map_config.get_wrapped_distance(start_x, start_y, end_x, end_y)
-        length = max(1, int(math.sqrt(dx**2 + dy**2)))
-
-        if length == 0:
-            return
-
+        fault_x, fault_y = self.map_config.get_coords_from_index(fault_index)
+        neighbour_x, neighbour_y = self.map_config.get_coords_from_index(
+            neighbour_index
+        )
+        dx, dy = self.map_config.get_wrapped_distance(
+            fault_x, fault_y, neighbour_x, neighbour_y
+        )
         direction = math.atan2(dy, dx)
 
-        # Create the main fault valley with natural meandering
-        for step in xrange(length):
-            progress = step / length
-
-            fault_x = start_x + progress * dx
-            fault_y = start_y + progress * dy
-
-            # Add natural meandering
-            meander_amplitude = intensity * 0.3
-            meander = meander_amplitude * math.sin(step * 0.3) * math.sin(step * 0.1)
-            fault_x += meander * math.cos(direction + math.pi / 2)
-            fault_y += meander * math.sin(direction + math.pi / 2)
-
-            # Wrap coordinates and create valley
-            fault_x, fault_y = self.map_config.wrap_coordinates(
-                int(fault_x), int(fault_y)
-            )
-            fault_index = fault_y * self.map_config.num_plots_x + fault_x
-
-            if fault_index >= 0 and fault_index < self.map_config.num_plots:
-                valley_intensity = intensity * (
-                    0.6 + 0.4 * (1 - abs(progress - 0.5) * 2)
-                )
-                self.elevation_boundary_map[fault_index] -= valley_intensity * (
-                    0.8 + 0.4 * random.random()
-                )
-
-                # Add pressure ridges on sides
-                self._add_pressure_ridges(fault_x, fault_y, direction, intensity)
+        valley_depth = 0.6 * intensity
+        self.elevation_boundary_map[fault_index] -= valley_depth * (
+            0.8 + 0.4 * random.random()
+        )
+        self._add_pressure_ridges(fault_x, fault_y, direction, intensity)
 
     def _add_pressure_ridges(self, fault_x, fault_y, direction, intensity):
         """Add pressure ridges alongside transform faults"""
@@ -3096,12 +3064,11 @@ class ElevationMap:
                     direction + math.pi / 2
                 )
 
-                side_x, side_y = self.map_config.wrap_coordinates(
+                side_index = self.map_config.get_index_from_coords(
                     int(side_x), int(side_y)
                 )
-                side_index = side_y * self.map_config.num_plots_x + side_x
 
-                if side_index >= 0 and side_index < self.map_config.num_plots:
+                if side_index >= 0:
                     ridge_height = (
                         intensity
                         * (0.4 / ridge_distance)
@@ -3224,12 +3191,11 @@ class ElevationMap:
                     )
                     final_height = base_height * directional_factor * roughness
 
-                    target_x, target_y = self.map_config.wrap_coordinates(
+                    target_index = self.map_config.get_index_from_coords(
                         center_x + dx, center_y + dy
                     )
-                    target_index = target_y * self.map_config.num_plots_x + target_x
 
-                    if 0 <= target_index < self.map_config.num_plots:
+                    if target_index >= 0:
                         self.elevation_boundary_map[target_index] += max(
                             0, final_height
                         )
@@ -3339,11 +3305,10 @@ class ElevationMap:
     @profile
     def _calculate_terrain_thresholds(self):
         """Calculate height thresholds for peaks and hills"""
-        # Calculate percentages relative to land area
-        peak_percent = (
-            self.map_config.peak_percent / 100.0
-        ) * self.map_config.land_percent
-        hill_percent = peak_percent + (4.0 * self.map_config.hill_range / 100.0)
+        # Shares of land, as in CvMapGeneratorUtil.FractalWorld: two hill bands of
+        # +/- HillRange percent mark hilly land, and PeakPercent of that is peaks.
+        hill_percent = 4.0 * self.map_config.hill_range / 100.0
+        peak_percent = (self.map_config.peak_percent / 100.0) * hill_percent
 
         # Get prominence values for land tiles only
         land_prominence = [
@@ -3789,6 +3754,7 @@ class ElevationMap:
             self.elevation_buoy_map,
             self.elevation_prel_map,
             self.elevation_boundary_map,
+            self.boundary_distance_map,
             self.elevation_prominence_map,
             self.elevation_map,
             self.prominence_map,
@@ -3808,44 +3774,24 @@ class ElevationMap:
         self._update_positions_after_offset(x_offset, y_offset)
 
     def _shift_map_array(self, map_array, x_offset, y_offset):
-        """Shift a 2D map array by the given offsets"""
+        """Rotate a 2D map array in place along its wrapped axes."""
+        width = self.map_config.num_plots_x
+        height = self.map_config.num_plots_y
+        if not self.map_config.wrap_x:
+            x_offset = 0
+        if not self.map_config.wrap_y:
+            y_offset = 0
+        x_offset %= width
+        y_offset %= height
         if x_offset == 0 and y_offset == 0:
             return
 
-        # Create temporary array to hold shifted data
-        temp_array = [0] * len(map_array)
-
-        for old_index in xrange(len(map_array)):
-            old_x = old_index % self.map_config.num_plots_x
-            old_y = old_index // self.map_config.num_plots_x
-
-            # Calculate new position with offset
-            if self.map_config.wrap_x:
-                new_x = (old_x + x_offset) % self.map_config.num_plots_x
-            else:
-                new_x = old_x
-            if self.map_config.wrap_y:
-                new_y = (old_y + y_offset) % self.map_config.num_plots_y
-            else:
-                new_y = old_y
-
-            # Handle non-wrapping boundaries
-            if not self.map_config.wrap_x and (
-                new_x < 0 or new_x >= self.map_config.num_plots_x
-            ):
-                continue
-            if not self.map_config.wrap_y and (
-                new_y < 0 or new_y >= self.map_config.num_plots_y
-            ):
-                continue
-
-            new_index = new_y * self.map_config.num_plots_x + new_x
-            if 0 <= new_index < len(temp_array):
-                temp_array[new_index] = map_array[old_index]
-
-        # Copy shifted data back to original array
-        for i in xrange(len(map_array)):
-            map_array[i] = temp_array[i]
+        rows = [map_array[y * width : (y + 1) * width] for y in xrange(height)]
+        if x_offset:
+            rows = [row[-x_offset:] + row[:-x_offset] for row in rows]
+        if y_offset:
+            rows = rows[-y_offset:] + rows[:-y_offset]
+        map_array[:] = [value for row in rows for value in row]
 
     def _update_positions_after_offset(self, x_offset, y_offset):
         """Update continent centroids and seed positions after offset"""
@@ -4829,7 +4775,7 @@ class ClimateMap:
             plot_data.append((i, neighbours_data, sum_k[i]))
 
         # Main iteration loop - now extremely streamlined
-        residual = 1e999
+        residual = 0.0
 
         for iteration in xrange(max_iterations):
             residual_sum = 0.0
@@ -5129,9 +5075,9 @@ class ClimateMap:
             if distance > self.map_config.maritime_influence_distance:
                 break
 
-            # Accumulate maritime influences from closer neighbours
+            # Average the pull of closer neighbours, fading with distance inland
             total_influence = 0.0
-            total_weight = 0.0
+            influence_count = 0
 
             for dir in xrange(1, 9):
                 neighbour = self.map_config.neighbours[land_tile][dir]
@@ -5158,19 +5104,16 @@ class ClimateMap:
                             ):
                                 continue  # Skip small water bodies
 
-                        # Calculate influence with distance decay
-                        effective_distance = distance
-                        weight = self.map_config.distance_decay**effective_distance
-                        temp_diff = neighbour_temp - original_temps[land_tile]
+                        total_influence += neighbour_temp - original_temps[land_tile]
+                        influence_count += 1
 
-                        total_influence += temp_diff * weight
-                        total_weight += weight
-
-            # Apply maritime effect
-            if total_weight > 0:
+            # Apply maritime effect; coastal tiles (distance 1) get the full strength
+            if influence_count > 0:
                 maritime_effect = (
-                    total_influence / total_weight
-                ) * self.map_config.maritime_strength
+                    (total_influence / influence_count)
+                    * self.map_config.maritime_strength
+                    * self.map_config.distance_decay ** (distance - 1)
+                )
                 self.temperature_map[land_tile] = (
                     original_temps[land_tile] + maritime_effect
                 )
@@ -5507,25 +5450,51 @@ class ClimateMap:
             latitude = self.map_config.get_latitude_for_y(y)
             beta_values[i] = beta_param * math.cos(math.radians(latitude))
 
+        # Meridional and topographic PV sources do not change between iterations
+        static_forcing = [0.0] * num_plots
+        for i in xrange(num_plots):
+            forcing = meridional_forcing[i]
+            # Topographic PV source: f0 * (H0 - H) / H
+            h_total = thickness_field[i]
+            if h_total > 0:
+                h_anomaly = mean_layer_depth - h_total
+                forcing += coriolis_f0 * h_anomaly / h_total
+            static_forcing[i] = forcing
+        pressure_gradient_v = self.pressure_gradient_v
+
+        # East/west neighbours and spacing for the dpsi/dx wind extraction
+        east_index = [0] * num_plots
+        west_index = [0] * num_plots
+        x_spacing = [0.0] * num_plots
+        for i in xrange(num_plots):
+            x_i = i % num_plots_x
+            row_start = i - x_i
+            if wrap_x:
+                east_index[i] = row_start + (x_i + 1) % num_plots_x
+                west_index[i] = row_start + (x_i - 1) % num_plots_x
+                x_spacing[i] = 2.0 * dx
+            elif x_i == 0:
+                east_index[i] = i + 1
+                west_index[i] = i
+                x_spacing[i] = dx
+            elif x_i == num_plots_x - 1:
+                east_index[i] = i
+                west_index[i] = i - 1
+                x_spacing[i] = dx
+            else:
+                east_index[i] = i + 1
+                west_index[i] = i - 1
+                x_spacing[i] = 2.0 * dx
+
         # Main Jacobi iteration loop
         for inner_iter in xrange(max_iterations):
             residual_sum = 0.0
 
-            # Inline PV forcing calculation to avoid function call overhead
+            # Beta-plane advection: -beta * v (including pressure gradient component)
             for i in xrange(num_plots):
-                forcing = meridional_forcing[i]  # Start with meridional forcing
-
-                # Topographic PV source: f0 * (H0 - H) / H
-                h_total = thickness_field[i]
-                if h_total > 0:
-                    h_anomaly = mean_layer_depth - h_total
-                    forcing += coriolis_f0 * h_anomaly / h_total
-
-                # Beta-plane advection: -beta * v (including pressure gradient component)
-                total_v = v_wind[i] + self.pressure_gradient_v[i]
-                forcing -= beta_values[i] * total_v
-
-                pv_forcing[i] = forcing
+                pv_forcing[i] = static_forcing[i] - beta_values[i] * (
+                    v_wind[i] + pressure_gradient_v[i]
+                )
 
             # Inline Jacobi iteration to avoid function call overhead
             for i in xrange(num_plots):
@@ -5556,38 +5525,11 @@ class ClimateMap:
             # Check convergence
             total_residual = residual_sum / num_plots
 
-            # Inline wind extraction for efficiency
+            # v = dpsi/dx (central difference, one-sided at unwrapped edges)
             for i in xrange(num_plots):
-                x_i = i % num_plots_x
-                y_i = i // num_plots_x
-
-                # v = dpsi/dx (east-west derivative)
-                if wrap_x:
-                    # Wrapped in x-direction
-                    x_east = (x_i + 1) % num_plots_x
-                    x_west = (x_i - 1) % num_plots_x
-                    i_east = y_i * num_plots_x + x_east
-                    i_west = y_i * num_plots_x + x_west
-                    v_wind[i] = (streamfunction[i_east] - streamfunction[i_west]) / (
-                        2.0 * dx
-                    )
-                else:
-                    # Bounded in x-direction
-                    if x_i == 0:
-                        # Forward difference
-                        i_east = y_i * num_plots_x + (x_i + 1)
-                        v_wind[i] = (streamfunction[i_east] - streamfunction[i]) / dx
-                    elif x_i == num_plots_x - 1:
-                        # Backward difference
-                        i_west = y_i * num_plots_x + (x_i - 1)
-                        v_wind[i] = (streamfunction[i] - streamfunction[i_west]) / dx
-                    else:
-                        # Central difference
-                        i_east = y_i * num_plots_x + (x_i + 1)
-                        i_west = y_i * num_plots_x + (x_i - 1)
-                        v_wind[i] = (
-                            streamfunction[i_east] - streamfunction[i_west]
-                        ) / (2.0 * dx)
+                v_wind[i] = (
+                    streamfunction[east_index[i]] - streamfunction[west_index[i]]
+                ) / x_spacing[i]
 
             if total_residual < convergence_tolerance:
                 break
@@ -5765,7 +5707,7 @@ class ClimateMap:
 
         for direction, weight in directions_and_weights:
             neighbour_location = neighbours[direction]
-            if neighbour_location > 0:
+            if neighbour_location >= 0:
                 # Pre-calculate orographic and frontal effects
                 target_elevation = self.elevation_map.above_sea_level_map[
                     neighbour_location
@@ -6155,19 +6097,21 @@ class ClimateMap:
 
             # Trace path with cycle detection
             path = []
+            path_nodes = set()
             current_node = start_node
 
             while (
                 0 <= current_node < len(self.flow_directions)
                 and self.watershed_ids[current_node] == -1
-                and current_node not in path
+                and current_node not in path_nodes
             ):
 
                 path.append(current_node)
+                path_nodes.add(current_node)
                 current_node = self.flow_directions[current_node]
 
             # Determine watershed ID and outlet
-            if current_node in path or current_node == -1:
+            if current_node in path_nodes or current_node == -1:
                 # New sink or cycle - create new watershed
                 if path:
                     outlet_node = path[-1]
@@ -6192,8 +6136,8 @@ class ClimateMap:
                     "max_distance": 0,
                     "reaches_ocean": reaches_ocean,
                     "continent_id": -1,  # Will be set when processing tiles
-                    "min_elevation": 1e999,
-                    "max_elevation": -1e999,
+                    "min_elevation": self.node_elevations[outlet_node],
+                    "max_elevation": self.node_elevations[outlet_node],
                     "nodes": [],
                     "glacial": False,
                     "river_network": None,
@@ -6254,13 +6198,9 @@ class ClimateMap:
             )
 
             if surrounding_nodes:
-                elevation_nodes = []
-                for n in surrounding_nodes:
-                    if 0 <= n < len(self.node_elevations):
-                        elevation_nodes.append((self.node_elevations[n], n))
-                    else:
-                        elevation_nodes.append((1e999, n))
-                lowest_node = min(elevation_nodes)[1]
+                lowest_node = min(
+                    [(self.node_elevations[n], n) for n in surrounding_nodes]
+                )[1]
 
                 # Assign watershed and update continent info
                 if 0 <= lowest_node < len(self.watershed_ids):
@@ -6297,8 +6237,9 @@ class ClimateMap:
         # Add elevation source bonuses
         land_elevations = [elev for elev in self.node_elevations if elev > 0]
         if land_elevations:
+            # Top quarter of land nodes count as high-elevation sources
             elevation_threshold = self.map_config.find_value_from_percent(
-                land_elevations, 75, descending=True
+                land_elevations, 0.25, descending=True
             )
 
             for node_i in xrange(len(self.enhanced_flows)):
@@ -6558,11 +6499,16 @@ class ClimateMap:
                     self.map_config.get_node_intersecting_tiles_from_index(node_i)
                 )
                 for tile_i in intersecting_tiles:
-                    if tile_i >= 0 and tile_i < self.map_config.num_plots:
-                        if self.elevation_map.plot_types[tile_i] == PlotTypes.PLOT_PEAK:
-                            peak_count += 1
-                        if self.temperature_map[tile_i] < 0.3:  # Cold threshold
-                            cold_area += 1
+                    plot_type = self.elevation_map.plot_types[tile_i]
+                    if plot_type == PlotTypes.PLOT_OCEAN:
+                        continue
+                    if plot_type == PlotTypes.PLOT_PEAK:
+                        peak_count += 1
+                    if (
+                        self.temperature_percentiles[tile_i]
+                        < self.map_config.river_glacial_temperature_percentile
+                    ):
+                        cold_area += 1
 
             if peak_count > 0 and cold_area > 0:
                 # Score: peaks + cold area + distance + basin size
@@ -6701,18 +6647,19 @@ class ClimateMap:
                         self.enhanced_flows[node_i], max_flow
                     )
 
-        # Build connected tree from outlet upward
-        # Build complete connectivity tree from outlet
+        # Build complete connectivity tree from outlet upward
+        upstream_nodes = {}
+        for node_i in self.watershed_database[watershed_id]["nodes"]:
+            downstream = self.flow_directions[node_i]
+            if downstream != node_i:
+                upstream_nodes.setdefault(downstream, []).append(node_i)
         connected_nodes = set([outlet_node])
-        changed = True
-        while changed:
-            changed = False
-            for node_i in self.watershed_database[watershed_id]["nodes"]:
+        stack = [outlet_node]
+        while stack:
+            for node_i in upstream_nodes.get(stack.pop(), []):
                 if node_i not in connected_nodes:
-                    downstream = self.flow_directions[node_i]
-                    if downstream in connected_nodes and downstream != node_i:
-                        connected_nodes.add(node_i)
-                        changed = True
+                    connected_nodes.add(node_i)
+                    stack.append(node_i)
 
         # Filter by threshold and create segments
         river_segments = []
@@ -6730,15 +6677,12 @@ class ClimateMap:
         """Find optimal threshold using pre-built network with guaranteed main trunk"""
 
         length_to_split_ratio = 0.0
-        ratio = 0.0
 
-        # Test threshold ratios on pre-built network (main trunk already included)
-        while (
-            length_to_split_ratio < self.map_config.river_desired_length_to_split
-            and ratio < 1.0
-        ):
-            ratio += 0.1
-            test_threshold = max_flow * ratio
+        # Test thresholds of 10%..100% of max flow; the boosted trunk survives 100%
+        for step in xrange(1, 11):
+            if length_to_split_ratio >= self.map_config.river_desired_length_to_split:
+                break
+            test_threshold = max_flow * step / 10.0
             test_segments = [
                 seg for seg in complete_network if seg[2] >= test_threshold
             ]
@@ -6763,9 +6707,11 @@ class ClimateMap:
         # Build connectivity map
         downstream_map = {}
         upstream_map = {}
+        segment_flows = {}
 
         for from_node, to_node, flow in river_segments:
             downstream_map[from_node] = to_node
+            segment_flows[(from_node, to_node)] = flow
             if to_node not in upstream_map:
                 upstream_map[to_node] = []
             upstream_map[to_node].append(from_node)
@@ -6790,16 +6736,9 @@ class ClimateMap:
                 break
 
             # Choose highest flow upstream node
-            node_flows = []
-            for n in upstream_nodes:
-                for from_n, to_n, flow in river_segments:
-                    if from_n == n and to_n == current_node:
-                        node_flows.append((flow, n))
-                        break
-            if node_flows:
-                best_upstream = max(node_flows)[1]
-            else:
-                best_upstream = None
+            best_upstream = max(
+                [(segment_flows[(n, current_node)], n) for n in upstream_nodes]
+            )[1]
 
             main_trunk_length += 1
             current_node = best_upstream
@@ -6966,7 +6905,7 @@ class ClimateMap:
             )
 
             center_tile = -1
-            lowest_elevation = 1e999
+            lowest_elevation = None
 
             # Find lowest of the 4 tiles around outlet node
             for tile_i in intersecting_tiles:
@@ -6977,13 +6916,13 @@ class ClimateMap:
                 ):
 
                     elevation = self.elevation_map.above_sea_level_map[tile_i]
-                    if elevation < lowest_elevation:
+                    if center_tile == -1 or elevation < lowest_elevation:
                         lowest_elevation = elevation
                         center_tile = tile_i
         else:
             # For strategic lakes, use the existing watershed-wide search
             center_tile = -1
-            lowest_elevation = 1e999
+            lowest_elevation = None
 
             for node_i in data["nodes"]:
                 intersecting_tiles = (
@@ -6998,7 +6937,7 @@ class ClimateMap:
                     ):
 
                         elevation = self.elevation_map.above_sea_level_map[tile_i]
-                        if elevation < lowest_elevation:
+                        if center_tile == -1 or elevation < lowest_elevation:
                             lowest_elevation = elevation
                             center_tile = tile_i
 
@@ -7125,7 +7064,6 @@ class ClimateMap:
         lake_tiles = set(lake["final_tiles"])
         best_path = None
         best_start = None
-        min_distance = 1e999
 
         for lake_tile in lake["final_tiles"]:
             for dir in xrange(1, 5):  # Cardinal directions only
@@ -7141,8 +7079,7 @@ class ClimateMap:
                         neighbour, 3, lake_tiles
                     )  # Short connections only
 
-                    if path and len(path) < min_distance:
-                        min_distance = len(path)
+                    if path and (best_path is None or len(path) < len(best_path)):
                         best_path = path
                         best_start = neighbour
 
@@ -7757,6 +7694,8 @@ class ClimateMap:
 class FeatureMap:
     """Places primary features from biome definitions, then secondary features such as flood plains and oases."""
 
+    _info_type_ids = None
+
     def __init__(self, terrain_map):
         """Bind the terrain, elevation, climate, and constraint data, then allocate the feature map."""
         self.terrain = terrain_map
@@ -7880,9 +7819,7 @@ class FeatureMap:
 
             # Check if this tile should get the feature
             if self._should_place_feature(tile_index, feature_def):
-                self.feature_map[tile_index] = self.game_context.getInfoTypeForString(
-                    feature_def["type"]
-                )
+                self.feature_map[tile_index] = self._get_info_type(feature_def["type"])
                 self.feature_subtype_map[tile_index] = feature_def.get("subtype", 0)
                 self._track_feature_placement(tile_index, feature_def["type"])
 
@@ -7906,7 +7843,7 @@ class FeatureMap:
 
         # Modify probability based on clustering
         if cluster_factor > 0.0:
-            feature_id = self.game_context.getInfoTypeForString(feature_def["type"])
+            feature_id = self._get_info_type(feature_def["type"])
             neighbour_bonus = self._calculate_cluster_bonus(
                 tile_index, feature_id, cluster_factor
             )
@@ -7947,8 +7884,8 @@ class FeatureMap:
 
         # Determine temperature percentile for water tiles (0.0 cold .. 1.0 warm)
         if self.terrain.terrain_map[tile_index] in [
-            self.game_context.getInfoTypeForString("TERRAIN_COAST"),
-            self.game_context.getInfoTypeForString("TERRAIN_OCEAN"),
+            self._get_info_type("TERRAIN_COAST"),
+            self._get_info_type("TERRAIN_OCEAN"),
         ]:
             temp_pct = self.climate_map.temperature_percentiles_water[tile_index]
         else:
@@ -7959,18 +7896,17 @@ class FeatureMap:
         ]
         min_temp, max_temp = biome_def.get("temp_range", (0.0, 1.0))
 
-        # If temperature is warmer than max threshold, scale is 0.
+        # Scale runs 0 at the biome's coldest edge to 1 at its warmest
         if temp_pct >= max_temp:
             scale = 1.0
         elif temp_pct <= min_temp:
             scale = 0.0
         else:
-            # Linear interpolation: colder => larger scale
             scale = (temp_pct - min_temp) / float(max_temp - min_temp)
 
         scale = max(0.0, min(1.0, scale))
 
-        # Final coverage: base coverage multiplied by the smooth_scale and by the rule multiplier
+        # A negative temp_scaled_coverage thins the feature toward the warm edge
         return base_cov + scale * temp_scale
 
     def _calculate_cluster_bonus(self, tile_index, feature_id, cluster_factor):
@@ -7993,7 +7929,7 @@ class FeatureMap:
     def _count_snow_neighbors(self, tile_index):
         """Count cardinal neighbors (N,S,E,W) with snow terrain"""
         snow_count = 0
-        terrain_snow_id = self.game_context.getInfoTypeForString("TERRAIN_SNOW")
+        terrain_snow_id = self._get_info_type("TERRAIN_SNOW")
 
         # Check only cardinal directions (N,S,E,W)
         for direction in [
@@ -8012,7 +7948,7 @@ class FeatureMap:
     def _should_place_lake_ice(self, tile_index):
         """Determine if ice should be placed on a lake tile based on snow neighbors"""
         snow_neighbor_count = self._count_snow_neighbors(tile_index)
-        # Require at least 3 out of 4 cardinal neighbors to have snow terrain
+        # Require at least 2 of the 4 cardinal neighbors to have snow terrain
         return snow_neighbor_count >= 2
 
     def _check_patch_size_limits(self, tile_index, feature_def):
@@ -8045,7 +7981,7 @@ class FeatureMap:
         to_visit = []
 
         # Add neighbouring tiles with the same feature
-        feature_id = self.game_context.getInfoTypeForString(feature_type)
+        feature_id = self._get_info_type(feature_type)
         for direction in xrange(1, 9):
             neighbour_idx = self.map_config.neighbours[tile_index][direction]
             if (
@@ -8117,7 +8053,7 @@ class FeatureMap:
         self, tile_index, feature_type, is_floodplains=False
     ):
         """Check XML-defined feature constraints (implemented by MapConfig)"""
-        feature_id = self.game_context.getInfoTypeForString(feature_type)
+        feature_id = self._get_info_type(feature_type)
         constraints = self.feature_constraints.get(feature_id, {})
 
         # Example constraints checking (MapConfig handles the details)
@@ -8227,8 +8163,7 @@ class FeatureMap:
 
         if "terrain_match" in conditions:
             terrain_filter = [
-                self.game_context.getInfoTypeForString(t)
-                for t in rule.get("terrain_filter", [])
+                self._get_info_type(t) for t in rule.get("terrain_filter", [])
             ]
             if (
                 terrain_filter
@@ -8326,10 +8261,8 @@ class FeatureMap:
                     too_close = True
                     break
 
-            if not too_close and self.feature_map[
-                candidate
-            ] == self.game_context.getInfoTypeForString("NO_FEATURE"):
-                feature_id = self.game_context.getInfoTypeForString(feature_type)
+            if not too_close and self.feature_map[candidate] == FeatureTypes.NO_FEATURE:
+                feature_id = self._get_info_type(feature_type)
                 self.feature_map[candidate] = feature_id
                 self.feature_subtype_map[candidate] = feature_subtype
                 placed_features.append(candidate)
@@ -8345,14 +8278,13 @@ class FeatureMap:
         cluster_size = rule.get("cluster_size", 3)
 
         target_clusters = max(1, int(len(eligible_tiles) * density / cluster_size))
-        feature_id = self.game_context.getInfoTypeForString(feature_type)
+        feature_id = self._get_info_type(feature_type)
+        eligible_set = set(eligible_tiles)
 
         for _ in xrange(target_clusters):
             # Pick random center
             center = random.choice(eligible_tiles)
-            if self.feature_map[center] != self.game_context.getInfoTypeForString(
-                "NO_FEATURE"
-            ):
+            if self.feature_map[center] != FeatureTypes.NO_FEATURE:
                 continue
 
             # Place cluster around center
@@ -8361,9 +8293,8 @@ class FeatureMap:
 
             for tile in cluster_tiles:
                 if (
-                    tile in eligible_tiles
-                    and self.feature_map[tile]
-                    == self.game_context.getInfoTypeForString("NO_FEATURE")
+                    tile in eligible_set
+                    and self.feature_map[tile] == FeatureTypes.NO_FEATURE
                     and placed_in_cluster < cluster_size
                 ):
                     self.feature_map[tile] = feature_id
@@ -8375,33 +8306,27 @@ class FeatureMap:
     ):
         """Place features using probability method"""
         probability = rule.get("probability", 0.5)
-        feature_id = self.game_context.getInfoTypeForString(feature_type)
+        feature_id = self._get_info_type(feature_type)
 
         for tile_index in eligible_tiles:
-            if self.feature_map[tile_index] == self.game_context.getInfoTypeForString(
-                "NO_FEATURE"
-            ):
+            if self.feature_map[tile_index] == FeatureTypes.NO_FEATURE:
                 if random.random() <= probability:
                     self.feature_map[tile_index] = feature_id
                     self.feature_subtype_map[tile_index] = feature_subtype
 
     def _place_floodplains_special(self, feature_def):
         """
-        Special handling for floodplains due to game engine behavior.
+        Place floodplains on every XML-compatible river tile, then on other terrains by rule.
 
-        The game engine automatically places floodplains on ALL flat river tiles
-        of terrains listed in the XML TerrainBoolean list. We override this by:
-        1. Ignoring XML terrain booleans for floodplains completely
-        2. Using our own terrain rules instead
-        3. Assuming automatic placement on XML-compatible terrains, manual on others
+        When start normalization adds a river (CvGame::normalizeAddRiver), the engine
+        puts floodplains on every tile that passes canHaveFeature, so XML-compatible
+        tiles (desert in vanilla) always get them here too. The custom rules ignore
+        the XML terrain list to add floodplains on other terrains.
         """
 
         for tile_index in xrange(self.map_config.num_plots):
-            # Check if terrain will get automatic floodplains from game engine
             if self._tile_meets_rule_conditions(tile_index, {}, "FEATURE_FLOOD_PLAINS"):
-                # Game engine will automatically place floodplains here
-                # We just mark it in our tracking but don't place manually
-                self.feature_map[tile_index] = self.game_context.getInfoTypeForString(
+                self.feature_map[tile_index] = self._get_info_type(
                     "FEATURE_FLOOD_PLAINS"
                 )
                 self.feature_subtype_map[tile_index] = 0
@@ -8439,9 +8364,19 @@ class FeatureMap:
                     rule,
                 )
 
+    def _get_info_type(self, type_string):
+        """Cached getInfoTypeForString; each engine call crosses into the DLL."""
+        if self._info_type_ids is None:
+            self._info_type_ids = {}
+        if type_string not in self._info_type_ids:
+            self._info_type_ids[type_string] = self.game_context.getInfoTypeForString(
+                type_string
+            )
+        return self._info_type_ids[type_string]
+
     def is_adjacent_to_feature(self, tile_index, feature_type):
         """Check if tile is adjacent to a specific feature."""
-        feature_id = self.map_config.get_feature_id(feature_type)
+        feature_id = self._get_info_type(feature_type)
         if feature_id == -1:
             return False
 
@@ -8457,6 +8392,7 @@ class ResourceMap:
     """Places bonus resources under XML constraints, with nearby-resource score decay."""
 
     river_side_map = None
+    _bonus_ids = None
 
     def __init__(self, terrain):
         """Allocate the per-plot resource, area, and placement arrays for a terrain map."""
@@ -8963,10 +8899,15 @@ class ResourceMap:
         return terrain_id
 
     def _get_bonus_id(self, bonus_string):
-        """Convert bonus string to game ID, with error handling"""
+        """Convert bonus string to game ID (cached, called per tile), with error handling"""
         if bonus_string is None:
             return -1
+        if self._bonus_ids is None:
+            self._bonus_ids = {}
+        if bonus_string in self._bonus_ids:
+            return self._bonus_ids[bonus_string]
         bonus_id = self.terrain.game_context.getInfoTypeForString(bonus_string)
+        self._bonus_ids[bonus_string] = bonus_id
         if bonus_id == -1:
             self._log_warning(
                 "Bonus type '" + str(bonus_string) + "' not found in game XML"
@@ -9097,9 +9038,8 @@ class ResourceMap:
             elif condition_key == "elevation_range":
                 elevation_range = range_values
                 if elevation_range:
-                    elevation = self.terrain.elevation_map.above_sea_level_map[
-                        tile_index
-                    ]
+                    # Normalized 0-1 elevation, as the biome scoring uses
+                    elevation = self.terrain.scoring_factors["elevation"][tile_index]
                     if elevation < elevation_range[0] or elevation > elevation_range[1]:
                         return 0.0
             elif condition_key == "boundary_range":
@@ -9157,7 +9097,7 @@ class TerrainMap:
             self.map_config.bonus_constraints
         )  # From XML BonusInfos
 
-        # Core biome grid - 101x101 = 10201 cells (1% resolution)
+        # Biome grid - 101x101 cells (1% resolution), filled as tiles need them
         self.biome_grid_size = 101
         self.biome_grid = {}
 
@@ -9193,7 +9133,6 @@ class TerrainMap:
 
         self._generate_biome_definitions()
         self._generate_resource_definitions()
-        self._build_biome_grid()
         self.features = FeatureMap(self)
         self.resources = ResourceMap(self)
         self._precalculate_adjacency_maps()
@@ -9679,9 +9618,9 @@ class TerrainMap:
                 'bHills': bool,                                    # Only on hills
                 'bFlatlands': bool,                                # Only on flatlands
                 'bNoRiverSide': bool,                              # Cannot be adjacent to rivers
-                'TerrainBooleans': {'TERRAIN_TYPES': bool},        # Only on these terrain types
-                'FeatureBooleans': {'FEATURE_TYPES': bool},        # Only on these feature types
-                'FeatureTerrainBooleans': {'TERRAIN_TYPES': bool}, # Only on these terrain types if feature present
+                'TerrainBooleans': [terrain_id, ...],              # Only on these terrain IDs
+                'FeatureBooleans': [feature_id, ...],              # Only on these feature IDs
+                'FeatureTerrainBooleans': [terrain_id, ...],       # Only on these terrain IDs if feature present
             },
 
             # === CUSTOM PLACEMENT DEFINES ===
@@ -10315,24 +10254,22 @@ class TerrainMap:
             or ((ne_north or is_water(north_east)) and sw_west)
         )
 
-    def _build_biome_grid(self):
-        """Build the 20x20 fuzzy biome grid"""
-        for temp_idx in xrange(self.biome_grid_size):
+    def get_biome_candidates(self, temp_idx, precip_idx):
+        """Return (biome, climate weight) pairs for a biome grid cell, built on first use."""
+        key = (temp_idx, precip_idx)
+        candidates = self.biome_grid.get(key)
+        if candidates is None:
             temp_percentile = temp_idx / float(self.biome_grid_size - 1)
-
-            for precip_idx in xrange(self.biome_grid_size):
-                precip_percentile = precip_idx / float(self.biome_grid_size - 1)
-
-                # Find all biomes that could exist in this climate zone
-                candidates = []
-                for biome_name, biome_def in self.biome_definitions.items():
-                    weight = self._calculate_climate_fitness(
-                        biome_def, temp_percentile, precip_percentile
-                    )
-                    if weight > 0.0:
-                        candidates.append((biome_name, weight))
-
-                self.biome_grid[(temp_idx, precip_idx)] = candidates
+            precip_percentile = precip_idx / float(self.biome_grid_size - 1)
+            candidates = []
+            for biome_name, biome_def in self.biome_definitions.items():
+                weight = self._calculate_climate_fitness(
+                    biome_def, temp_percentile, precip_percentile
+                )
+                if weight > 0.0:
+                    candidates.append((biome_name, weight))
+            self.biome_grid[key] = candidates
+        return candidates
 
     def _calculate_climate_fitness(self, biome_def, temp, precip):
         """Calculate how well a biome fits the climate (0.0 to 1.0)"""
@@ -10365,21 +10302,21 @@ class TerrainMap:
     @profile
     def _assign_biomes(self):
         """Assign biomes to all tiles (land and water) using fuzzy logic + secondary factors"""
-        # Store temporary assignments for neighbour calculation
-        self._temp_biome_assignments = {}
         shuffle_list = list(xrange(self.map_config.num_plots))
         random.shuffle(shuffle_list)
+        terrain_ids = {}
 
         for tile_index in shuffle_list:
             biome_name = self._select_biome_for_tile(tile_index)
             self.biome_assignments[tile_index] = biome_name
-            self._temp_biome_assignments[tile_index] = biome_name
 
             # Set base terrain
-            biome_def = self.biome_definitions[biome_name]
-            self.terrain_map[tile_index] = self.game_context.getInfoTypeForString(
-                biome_def["terrain"]
-            )
+            terrain_name = self.biome_definitions[biome_name]["terrain"]
+            if terrain_name not in terrain_ids:
+                terrain_ids[terrain_name] = self.game_context.getInfoTypeForString(
+                    terrain_name
+                )
+            self.terrain_map[tile_index] = terrain_ids[terrain_name]
 
     def _select_biome_for_tile(self, tile_index):
         """Select the best biome for a tile using fuzzy logic + secondary factors"""
@@ -10421,7 +10358,7 @@ class TerrainMap:
         )
 
         # Get candidate biomes from grid
-        grid_candidates = self.biome_grid.get((temp_idx, precip_idx), [])
+        grid_candidates = self.get_biome_candidates(temp_idx, precip_idx)
 
         # Filter grid candidates by eligible biomes
         candidates = []
@@ -10479,9 +10416,8 @@ class TerrainMap:
 
         for direction in xrange(1, 9):  # All 8 directions
             neighbour_idx = self.map_config.neighbours[tile_index][direction]
-            if neighbour_idx >= 0 and neighbour_idx < len(self._temp_biome_assignments):
-                neighbour_biome = self._temp_biome_assignments.get(neighbour_idx, None)
-                if neighbour_biome == biome_name:
+            if neighbour_idx >= 0:
+                if self.biome_assignments[neighbour_idx] == biome_name:
                     same_biome_neighbours += 1
                 total_neighbours += 1
 
@@ -10720,6 +10656,12 @@ class StartingPlotFinder:
             for name in self.map_config.starting_civilization_biases
             if game_context.getInfoTypeForString(name) >= 0
         )
+        self.bias_bonus_ids = {}
+        for bias in self.map_config.starting_civilization_biases.values():
+            for bonus_name in bias.get("bonuses", {}):
+                self.bias_bonus_ids[bonus_name] = game_context.getInfoTypeForString(
+                    bonus_name
+                )
 
     def _plot_bonus(self, plot, tile_index):
         """Return the plot's bonus type, falling back to the resource map."""
@@ -10879,7 +10821,7 @@ class StartingPlotFinder:
             if flags.get(terrain_name, False):
                 score += weight * multiplier
         for bonus_name, weight in profile.get("bonuses", {}).items():
-            bonus_id = self.game_context.getInfoTypeForString(bonus_name)
+            bonus_id = self.bias_bonus_ids.get(bonus_name, -1)
             if bonus_id >= 0:
                 score += weight * multiplier * bonuses.get(bonus_id, 0)
         if profile.get("coast") and self._is_coastal(tile_index):
@@ -11115,6 +11057,12 @@ def beforeGeneration():
     global game_context, map_ctx, map_config
     game_context = CyGlobalContext()
     map_ctx = game_context.getMap()
+    # Seed from the game's synchronized map random so every machine builds the same map
+    game = game_context.getGame()
+    random.seed(
+        game.getMapRandNum(MAP_SEED_RANGE, "PlanetSim seed") * MAP_SEED_RANGE
+        + game.getMapRandNum(MAP_SEED_RANGE, "PlanetSim seed")
+    )
     map_config = MapConfig(game_context, map_ctx)
 
 

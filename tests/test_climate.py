@@ -29,6 +29,27 @@ def make_climate_map(width=1, height=5, plot_types=None, elevations=None):
 
 
 class ClimateBehaviorTests(unittest.TestCase):
+    def test_maritime_effect_fades_with_distance_inland(self):
+        climate_map = make_climate_map(
+            width=3,
+            height=1,
+            plot_types=[PlotTypes.PLOT_OCEAN, PlotTypes.PLOT_LAND, PlotTypes.PLOT_LAND],
+        )
+        climate_map.map_config.maritime_influence_distance = 5
+        climate_map.map_config.maritime_strength = 1.0
+        climate_map.map_config.distance_decay = 0.5
+        climate_map.map_config.min_basin_size = 0
+        climate_map.elevation_map.ocean_basin_map = [0, -1, -1]
+        climate_map.elevation_map.basin_sizes = {0: 100}
+        climate_map.temperature_map = [10.0, 0.0, 0.0]
+        climate_map.ocean_distance_map = [0, 1, 2]
+        climate_map.distance_queue = [(1, 1), (2, 2)]
+
+        climate_map._apply_maritime_effects()
+
+        self.assertAlmostEqual(10.0, climate_map.temperature_map[1])
+        self.assertAlmostEqual(5.0, climate_map.temperature_map[2])
+
     def test_base_temperature_is_warmest_near_equator(self):
         climate_map = make_climate_map()
 

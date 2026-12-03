@@ -30,6 +30,22 @@ class FeaturePlacementTests(unittest.TestCase):
         terrain_map.features = features
         return terrain_map
 
+    def test_open_tile_check_does_not_look_up_no_feature_by_name(self):
+        # The engine logs every getInfoTypeForString miss to xml.log.
+        terrain_map = self.make_terrain_map()
+        terrain_map.features.feature_subtype_map = [-1] * 3
+        looked_up = []
+        terrain_map.features.game_context = SimpleNamespace(
+            getInfoTypeForString=lambda name: looked_up.append(name) or 5
+        )
+
+        terrain_map.features._place_probability_features(
+            [0, 1], "FEATURE_FOREST", 0, {"probability": 1.0}
+        )
+
+        self.assertNotIn("NO_FEATURE", looked_up)
+        self.assertEqual([5, 5, -1], terrain_map.features.feature_map)
+
     def test_xml_feature_rules_enforce_flatland_and_river_constraints(self):
         terrain_map = self.make_terrain_map()
         terrain_map.features.feature_constraints = {

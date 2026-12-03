@@ -97,6 +97,16 @@ class TerrainBehaviorTests(unittest.TestCase):
         self.assertLess(edge, center)
         self.assertEqual(0.0, outside)
 
+    def test_neighbour_score_counts_every_in_bounds_neighbour(self):
+        terrain_map = object.__new__(TerrainMap)
+        terrain_map.map_config = make_map_config(width=3, height=1)
+
+        # The score must not depend on tile index or assignment order
+        terrain_map.biome_assignments = ["steppe", "", ""]
+        self.assertEqual(0.5, terrain_map._calculate_neighbour_score("steppe", 1))
+        terrain_map.biome_assignments = ["", "", "steppe"]
+        self.assertEqual(0.5, terrain_map._calculate_neighbour_score("steppe", 1))
+
     def test_biome_selection_filters_candidates_by_land_or_water(self):
         terrain_map = object.__new__(TerrainMap)
         terrain_map.biome_grid_size = 20

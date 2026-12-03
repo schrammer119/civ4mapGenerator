@@ -1,4 +1,5 @@
 import math
+import random
 import unittest
 
 from PlanetSim import ElevationMap, PangaeaBreaker, PlotTypes
@@ -367,7 +368,13 @@ class ElevationBehaviorTests(unittest.TestCase):
         breaker = PangaeaBreaker(elevation_map)
 
         self.assertTrue(elevation_map.is_pangaea)
-        self.assertTrue(breaker.break_pangaea())
+        random_state = random.getstate()
+        try:
+            # About a quarter of seeds find no acceptable rift on this ring
+            random.seed(0)
+            self.assertTrue(breaker.break_pangaea())
+        finally:
+            random.setstate(random_state)
 
         sizes = sorted(elevation_map.continent_sizes.values(), reverse=True)
         self.assertEqual(2, len(sizes))
@@ -472,6 +479,78 @@ class ElevationBehaviorTests(unittest.TestCase):
         elevation_map._calculate_boundary_distance()
 
         self.assertEqual([1.0, 1.0, 1.0], elevation_map.boundary_distance_map)
+
+    def test_wrap_offset_moves_boundary_distance_with_the_terrain(self):
+        elevation_map = make_elevation_map(width=4, height=2, wrap_x=True)
+        tiles = list(range(elevation_map.map_config.num_plots))
+        for name in (
+            "plate_id",
+            "continent_u",
+            "continent_v",
+            "elevation_base_map",
+            "elevation_vel_map",
+            "elevation_buoy_map",
+            "elevation_prel_map",
+            "elevation_boundary_map",
+            "boundary_distance_map",
+            "elevation_prominence_map",
+            "elevation_map",
+            "prominence_map",
+            "above_sea_level_map",
+            "ocean_basin_map",
+            "plot_types",
+            "dx_centroid",
+            "dy_centroid",
+            "d_centroid",
+        ):
+            setattr(elevation_map, name, list(tiles))
+        elevation_map.seed_list = []
+        elevation_map.plume_list = []
+
+        elevation_map._apply_map_offsets(1, 0)
+
+        self.assertEqual([3, 0, 1, 2, 7, 4, 5, 6], elevation_map.plot_types)
+        self.assertEqual(elevation_map.plot_types, elevation_map.boundary_distance_map)
+
+    def test_hill_and_peak_shares_follow_the_fractal_world_rule(self):
+        elevation_map = make_elevation_map(width=100, height=1)
+        elevation_map.map_config.hill_range = 5
+        elevation_map.map_config.peak_percent = 25
+        elevation_map.sea_level_threshold = -1.0
+        elevation_map.prominence_map = [float(i) for i in range(100)]
+
+        elevation_map._calculate_terrain_thresholds()
+
+        prominence = elevation_map.prominence_map
+        hilly = sum(1 for p in prominence if p > elevation_map.hill_height)
+        peaks = sum(1 for p in prominence if p > elevation_map.peak_height)
+        self.assertEqual(20, hilly)  # 4 * HillRange percent of land
+        self.assertEqual(5, peaks)  # PeakPercent of the hilly land
+
+    def test_transform_fault_ridges_stay_on_a_flat_map(self):
+        elevation_map = make_elevation_map(width=5, height=3)
+        elevation_map.elevation_boundary_map = [0.0] * 15
+        boundary = {"tile": 5, "neighbour_tile": 10, "intensity": 1.0}
+
+        elevation_map._create_transform_fault(boundary)
+
+        boundary_map = elevation_map.elevation_boundary_map
+        self.assertLess(boundary_map[5], 0.0)
+        self.assertGreater(boundary_map[6], 0.0)
+        self.assertGreater(boundary_map[7], 0.0)
+        self.assertEqual([0.0, 0.0], boundary_map[3:5])
+
+    def test_volcano_stays_on_a_flat_map(self):
+        elevation_map = make_elevation_map(width=5, height=3)
+        elevation_map.elevation_boundary_map = [0.0] * 15
+
+        elevation_map._add_single_volcano(0, 1, 1.0, 1, 0.0, 0.0)
+
+        self.assertGreater(elevation_map.elevation_boundary_map[5], 0.0)
+        self.assertEqual(
+            [0.0, 0.0, 0.0],
+            [elevation_map.elevation_boundary_map[i] for i in (4, 9, 14)],
+        )
 
 
 if __name__ == "__main__":

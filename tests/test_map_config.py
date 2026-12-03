@@ -168,6 +168,34 @@ class MapConfigUtilityTests(unittest.TestCase):
         finally:
             random.setstate(random_state)
 
+    def test_seeded_perlin_leaves_the_shared_random_stream_alone(self):
+        random_state = random.getstate()
+        try:
+            random.seed(11)
+            expected = [random.random() for _ in range(3)]
+            random.seed(11)
+            MapConfig.Perlin2D(seed=37)
+            self.assertEqual(expected, [random.random() for _ in range(3)])
+        finally:
+            random.setstate(random_state)
+
+    def test_tiles_in_radius_follow_the_wrap_settings(self):
+        def columns_and_rows(map_config):
+            tiles = map_config.get_tiles_in_radius(0, 1)
+            return (
+                sorted(set(tile % map_config.num_plots_x for tile in tiles)),
+                sorted(set(tile // map_config.num_plots_x for tile in tiles)),
+            )
+
+        self.assertEqual(([0, 1], [0, 1]), columns_and_rows(make_map_config(5, 5)))
+        self.assertEqual(
+            ([0, 1, 4], [0, 1]), columns_and_rows(make_map_config(5, 5, wrap_x=True))
+        )
+        self.assertEqual(
+            ([0, 1, 4], [0, 1, 4]),
+            columns_and_rows(make_map_config(5, 5, wrap_x=True, wrap_y=True)),
+        )
+
     def test_xml_reverse_lookups_match_loaded_constraints(self):
         game_context = PlanetSim.CyGlobalContext()
         map_config = MapConfig(game_context, game_context.getMap())

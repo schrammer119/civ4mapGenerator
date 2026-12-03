@@ -181,6 +181,9 @@ def run_starting_plot_smoke_check(game_context, map_config, elevation_map, terra
                     value += bonus_info.getYieldChange(yield_type)
                 self.yields.append(value)
 
+        def getPlotType(self):
+            return self.plot_type
+
         def isWater(self):
             return self.plot_type == PlotTypes.PLOT_OCEAN
 
@@ -1058,7 +1061,7 @@ if ARGS.show:
                 int(rain_pct * (terrain_map.biome_grid_size - 1)),
                 terrain_map.biome_grid_size - 1,
             )
-            grid_candidates = terrain_map.biome_grid.get((temp_idx, precip_idx), [])
+            grid_candidates = terrain_map.get_biome_candidates(temp_idx, precip_idx)
 
             # Filter to land biomes only
             land_candidates = []

@@ -1,4 +1,5 @@
 # pylint: disable=invalid-name  # fake Civ IV engine API mirrors game core names
+import random
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -53,6 +54,27 @@ class CallbackTests(unittest.TestCase):
             PlanetSim.climate_map,
             PlanetSim.terrain_map,
         ) = self.original_globals
+
+    def test_before_generation_seeds_from_the_game_map_random(self):
+        def draw_after_seed(draws):
+            values = iter(draws)
+            with mock.patch.object(
+                PlanetSim.CyGame,
+                "getMapRandNum",
+                lambda *_args: next(values),
+                create=True,
+            ):
+                PlanetSim.beforeGeneration()
+            return random.random()
+
+        random_state = random.getstate()
+        try:
+            first = draw_after_seed((3, 4))
+            random.seed(99)
+            self.assertEqual(first, draw_after_seed((3, 4)))
+            self.assertNotEqual(first, draw_after_seed((3, 5)))
+        finally:
+            random.setstate(random_state)
 
     def test_custom_map_option_callbacks_expose_schema_and_defaults(self):
         self.assertEqual(5, PlanetSim.getNumCustomMapOptions())

@@ -1,6 +1,7 @@
 # https://civ4bug.sourceforge.net/PythonAPI/
 
 import os
+import random
 import xml.etree.ElementTree as ET
 
 ############################################ Type Lists ############################################
@@ -404,6 +405,9 @@ class CyGame:
 
     def countCivPlayersEverAlive(self):
         return 4  # Default 4 players for testing
+
+    def getMapRandNum(self, num, log):
+        return random.randrange(num)
 
 
 class CyPythonMgr:
