@@ -131,6 +131,38 @@ class TerrainBehaviorTests(unittest.TestCase):
         terrain_map._is_coastal_water = lambda tile_index: False
         self.assertEqual("ocean_biome", terrain_map._select_biome_for_tile(0))
 
+    def test_marsh_biome_is_limited_to_flat_land(self):
+        terrain_map = object.__new__(TerrainMap)
+        terrain_map.biome_grid_size = 101
+        terrain_map.elevation_map = SimpleNamespace(plot_types=[PlotTypes.PLOT_LAND])
+        terrain_map.climate_map = SimpleNamespace(
+            temperature_percentiles=[0.6],
+            rainfall_percentiles=[0.95],
+            temperature_percentiles_water=[0.6],
+        )
+        terrain_map.biome_definitions = {
+            "marsh": {"terrain": "TERRAIN_MARSH", "scoring_factors": {}},
+            "grass": {"terrain": "TERRAIN_GRASS", "scoring_factors": {}},
+        }
+        terrain_map.biome_grid = {(60, 95): [("marsh", 1.0), ("grass", 0.5)]}
+        terrain_map.lake_tiles = set()
+        terrain_map._calculate_secondary_score = lambda biome_name, tile_index: 0.0
+
+        self.assertEqual("marsh", terrain_map._select_biome_for_tile(0))
+        for plot_type in (PlotTypes.PLOT_HILLS, PlotTypes.PLOT_PEAK):
+            terrain_map.elevation_map.plot_types[0] = plot_type
+            self.assertEqual("grass", terrain_map._select_biome_for_tile(0))
+
+    def test_desert_scrub_and_marsh_have_distinct_feature_definitions(self):
+        terrain_map = object.__new__(TerrainMap)
+        terrain_map._generate_biome_definitions()
+        biomes = terrain_map.biome_definitions
+
+        self.assertIsNone(biomes["hot_desert"]["feature"]["type"])
+        self.assertEqual("FEATURE_SCRUB", biomes["desert_scrub"]["feature"]["type"])
+        self.assertEqual("TERRAIN_MARSH", biomes["marsh"]["terrain"])
+        self.assertEqual("FEATURE_SWAMP", biomes["marsh"]["feature"]["type"])
+
     def test_biome_selection_uses_coast_candidates_for_coastal_water(self):
         terrain_map = object.__new__(TerrainMap)
         terrain_map.biome_grid_size = 20

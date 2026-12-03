@@ -606,7 +606,6 @@ class MapConfig:
             "BONUS_COAL": 3.0,
             "BONUS_OIL": 3.0,
             "BONUS_URANIUM": 3.0,
-            "BONUS_ALUMINUM": 3.0,
             "BONUS_IVORY": 3.0,
         }
         self.starting_revealed_bonus_weight = 5.0
@@ -7745,12 +7744,14 @@ class FeatureMap:
                     #   'climate_match' - Must meet climate requirements
                     #   'plot_match' - Must be on specific plot type
                     #   'biome_match' - Must be in specific biome
+                    #   'boundary_match' - Must be within boundary_range
 
                     # === FILTERS AND REQUIREMENTS ===
                     'terrain_filter': ['TERRAIN_TYPES'], # Only on these terrain types
                     'biome_filter': ['biome_names'],    # Only in these biomes
                     'plot_requirements': ['plot_types'], # Required plot types:
                     #   'plot_flat', 'plot_hills', 'plot_peaks'
+                    'boundary_range': (float, float),  # Normalized plate-boundary distance
 
                     # === CLIMATE REQUIREMENTS ===
                     'climate_requirements': {
@@ -7776,6 +7777,13 @@ class FeatureMap:
         },
         """
 
+        self.island_feature_by_biome = {
+            "tropical_coast": "FEATURE_ISLAND",
+            "temperate_coast": "FEATURE_ISLAND",
+            "polar_coast": "FEATURE_ISLAND_NORTH",
+        }
+        self.island_base_probability = 0.04
+        self.island_bridge_probability = 0.22
         self.secondary_features = {
             "flood_plains": {
                 "base_feature": "FEATURE_FLOOD_PLAINS",
@@ -7812,6 +7820,64 @@ class FeatureMap:
                         "density": 0.04,  # 4% of desert tiles eligible
                         "cluster_size": 1,  # Single tile oases
                         "min_distance": 5,  # Minimum 3 tiles apart
+                    },
+                ],
+            },
+            "reef": {
+                "base_feature": "FEATURE_REEF",
+                "placement_rules": [
+                    {
+                        "conditions": ["biome_match", "terrain_match"],
+                        "biome_filter": ["temperate_coast"],
+                        "terrain_filter": ["TERRAIN_COAST"],
+                        "placement_method": "scattered",
+                        "density": 0.03,
+                        "cluster_size": 1,
+                        "min_distance": 3,
+                    },
+                ],
+            },
+            "sparse_savanna": {
+                "base_feature": "FEATURE_SAVANNA",
+                "placement_rules": [
+                    {
+                        "conditions": ["biome_match"],
+                        "biome_filter": ["woodland_savanna", "mediterranean"],
+                        "placement_method": "probability",
+                        "probability": 0.6,
+                    },
+                ],
+            },
+            "tundra_swamp": {
+                "base_feature": "FEATURE_SWAMP",
+                "placement_rules": [
+                    {
+                        "conditions": ["biome_match", "climate_match", "plot_match"],
+                        "biome_filter": ["tundra", "taiga"],
+                        "climate_requirements": {"precip_range": (0.85, 1.0)},
+                        "plot_requirements": ["plot_flat"],
+                        "placement_method": "probability",
+                        "probability": 0.2,
+                    },
+                ],
+            },
+            "hot_springs": {
+                "base_feature": "FEATURE_HOTSPRINGS",
+                "placement_rules": [
+                    {
+                        "conditions": ["biome_match"],
+                        "biome_filter": ["tundra", "taiga", "polar_desert"],
+                        "placement_method": "scattered",
+                        "density": 0.02,
+                        "cluster_size": 1,
+                        "min_distance": 8,
+                    },
+                    {
+                        "conditions": ["boundary_match", "plot_match"],
+                        "boundary_range": (0.0, 0.2),
+                        "plot_requirements": ["plot_hills", "plot_peaks"],
+                        "placement_method": "probability",
+                        "probability": 0.05,
                     },
                 ],
             },
@@ -8070,6 +8136,8 @@ class FeatureMap:
     ):
         """Check XML-defined feature constraints (implemented by MapConfig)"""
         feature_id = self._get_info_type(feature_type)
+        if feature_id == -1:
+            return False
         constraints = self.feature_constraints.get(feature_id, {})
 
         # Example constraints checking (MapConfig handles the details)
@@ -8079,7 +8147,11 @@ class FeatureMap:
 
         if constraints.get("bNoCoast", False):
             # Check if adjacent to coast (MapConfig provides this check)
-            if self.map_config.is_adjacent_to_coast(tile_index):
+            if self.elevation_map.plot_types[
+                tile_index
+            ] != PlotTypes.PLOT_OCEAN and self.map_config.is_adjacent_to_coast(
+                tile_index
+            ):
                 return False
 
         if constraints.get("bRequiresRiver", False):
@@ -8109,12 +8181,51 @@ class FeatureMap:
     @profile
     def place_secondary_features(self):
         """Place secondary features like flood plains and oases"""
+        self._place_island_features()
         for feature_name, feature_def in self.secondary_features.items():
             if feature_name == "flood_plains":
                 # Special handling for floodplains due to game engine behavior
                 self._place_floodplains_special(feature_def)
             else:
                 self._apply_secondary_feature_rules(feature_name, feature_def)
+
+    def _place_island_features(self):
+        """Place islands on coasts by climate; favor channels between land areas."""
+        coast_id = self._get_info_type("TERRAIN_COAST")
+        candidates = list(xrange(self.map_config.num_plots))
+        random.shuffle(candidates)
+        for tile_index in candidates:
+            if (
+                self.terrain.terrain_map[tile_index] != coast_id
+                or tile_index in self.terrain.lake_tiles
+                or self.feature_map[tile_index] != FeatureTypes.NO_FEATURE
+            ):
+                continue
+            feature_type = self.island_feature_by_biome.get(
+                self.terrain.biome_assignments[tile_index]
+            )
+            if feature_type is None:
+                continue
+            if not self._check_xml_feature_constraints(tile_index, feature_type):
+                continue
+            if self.is_adjacent_to_feature(tile_index, "FEATURE_ISLAND") or (
+                self.is_adjacent_to_feature(tile_index, "FEATURE_ISLAND_NORTH")
+            ):
+                continue
+            land_areas = set()
+            for direction in xrange(1, 9):
+                neighbour = self.map_config.neighbours[tile_index][direction]
+                if (
+                    neighbour >= 0
+                    and self.elevation_map.plot_types[neighbour] != PlotTypes.PLOT_OCEAN
+                ):
+                    land_areas.add(self.terrain.resources.bonus_area_id[neighbour])
+            probability = self.island_base_probability
+            if len(land_areas) >= 2:
+                probability = self.island_bridge_probability
+            if random.random() < probability:
+                self.feature_map[tile_index] = self._get_info_type(feature_type)
+                self.feature_subtype_map[tile_index] = 0
 
     def _apply_secondary_feature_rules(self, feature_name, feature_def):
         """Apply secondary feature placement rules"""
@@ -8207,6 +8318,12 @@ class FeatureMap:
                 biome_filter
                 and self.terrain.biome_assignments[tile_index] not in biome_filter
             ):
+                return False
+
+        if "boundary_match" in conditions:
+            lower, upper = rule.get("boundary_range", (0.0, 1.0))
+            distance = self.elevation_map.boundary_distance_map[tile_index]
+            if distance < lower or distance > upper:
                 return False
 
         # Check climate requirements
@@ -8563,6 +8680,7 @@ class ResourceMap:
                         xml_constraints,
                         counts["land"],
                         counts["placed"],
+                        check_exclusion=False,
                     ):
                         continue
                     if self._random_below(100) < group_rand:
@@ -8801,6 +8919,7 @@ class ResourceMap:
         xml_constraints,
         land_count=None,
         total_count=None,
+        check_exclusion=True,
     ):
         """Check clustering and exclusion rules"""
 
@@ -8826,7 +8945,9 @@ class ResourceMap:
             if land_count * 100 // (total_count + 1) < min_land_percent:
                 return False
 
-        # Check unique radius (exclusion zones)
+        if not check_exclusion:
+            return True
+
         unique_radius = xml_constraints.get("iUnique", 0)
         if unique_radius > 0:
             if self._has_resource_in_radius(
@@ -9148,6 +9269,8 @@ class TerrainMap:
         }
 
         self._generate_biome_definitions()
+        if self.game_context.getInfoTypeForString("TERRAIN_MARSH") == -1:
+            del self.biome_definitions["marsh"]
         self._generate_resource_definitions()
         self.features = FeatureMap(self)
         self.resources = ResourceMap(self)
@@ -9285,7 +9408,11 @@ class TerrainMap:
             },
             "tropical_coast": {
                 "terrain": "TERRAIN_COAST",
-                "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
+                "feature": {
+                    "type": "FEATURE_CORALREEF",
+                    "coverage": 0.2,
+                    "placement_rules": {},
+                },
                 "temp_range": (0.60, 1.00),
                 "precip_range": (0.00, 1.00),
                 "base_weight": 1.0,
@@ -9301,7 +9428,11 @@ class TerrainMap:
             },
             "temperate_coast": {
                 "terrain": "TERRAIN_COAST",
-                "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
+                "feature": {
+                    "type": "FEATURE_KELP",
+                    "coverage": 0.25,
+                    "placement_rules": {},
+                },
                 "temp_range": (0.05, 0.65),
                 "precip_range": (0.00, 1.00),
                 "base_weight": 1.0,
@@ -9341,8 +9472,8 @@ class TerrainMap:
             "hot_desert": {
                 "terrain": "TERRAIN_DESERT",
                 "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
-                "temp_range": (0.29, 1.00),
-                "precip_range": (0.00, 0.51),
+                "temp_range": (0.70, 1.00),
+                "precip_range": (0.00, 0.55),
                 "base_weight": 1.0,
                 "scoring_factors": {
                     "plot_flat": 0.2,
@@ -9354,11 +9485,47 @@ class TerrainMap:
                     "neighbours": 0.3,
                 },
             },
+            "dry_desert": {
+                "terrain": "TERRAIN_DESERT",
+                "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
+                "temp_range": (0.20, 0.8),
+                "precip_range": (0.00, 0.30),
+                "base_weight": 1.0,
+                "scoring_factors": {
+                    "plot_flat": 0.2,
+                    "plot_hills": 0.3,
+                    "plot_peaks": 0.1,
+                    "elevation": -0.1,  # Prefer lower elevations
+                    "wind_speed": 0.2,
+                    "pressure": 0.1,
+                    "neighbours": 0.3,
+                },
+            },
+            "desert_scrub": {
+                "terrain": "TERRAIN_DESERT",
+                "feature": {
+                    "type": "FEATURE_SCRUB",
+                    "coverage": 0.75,
+                    "placement_rules": {},
+                },
+                "temp_range": (0.20, 0.80),
+                "precip_range": (0.15, 0.4),
+                "base_weight": 1.0,
+                "scoring_factors": {
+                    "plot_flat": 0.2,
+                    "plot_hills": 0.2,
+                    "plot_peaks": -0.5,
+                    "elevation": 0.0,
+                    "wind_speed": 0.0,
+                    "pressure": 0.0,
+                    "neighbours": 0.3,
+                },
+            },
             # === PLAINS BIOMES ===
             "steppe": {
                 "terrain": "TERRAIN_PLAINS",
                 "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
-                "temp_range": (0.04, 0.33),
+                "temp_range": (0.04, 0.25),
                 "precip_range": (0.00, 0.28),
                 "base_weight": 1.0,
                 "scoring_factors": {
@@ -9373,7 +9540,11 @@ class TerrainMap:
             },
             "savanna": {
                 "terrain": "TERRAIN_PLAINS",
-                "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
+                "feature": {
+                    "type": "FEATURE_SAVANNA",
+                    "coverage": 0.5,
+                    "placement_rules": {},
+                },
                 "temp_range": (0.66, 1.00),
                 "precip_range": (0.40, 0.90),
                 "base_weight": 1.0,
@@ -9459,6 +9630,26 @@ class TerrainMap:
                 },
             },
             # === GRASSLAND BIOMES ===
+            "marsh": {
+                "terrain": "TERRAIN_MARSH",
+                "feature": {
+                    "type": "FEATURE_SWAMP",
+                    "coverage": 0.3,
+                    "placement_rules": {},
+                },
+                "temp_range": (0.1, 0.7),
+                "precip_range": (0.95, 1.0),
+                "base_weight": 0.8,
+                "scoring_factors": {
+                    "plot_flat": 0.5,
+                    "plot_hills": -0.8,
+                    "plot_peaks": -1.0,
+                    "elevation": -0.5,
+                    "wind_speed": 0.0,
+                    "pressure": 0.0,
+                    "neighbours": 0.1,
+                },
+            },
             "temperate_grassland": {
                 "terrain": "TERRAIN_GRASS",
                 "feature": {"type": None, "coverage": 0.0, "placement_rules": {}},
@@ -9683,18 +9874,6 @@ class TerrainMap:
         """
 
         self.resource_definitions = {
-            "BONUS_ALUMINUM": {
-                "xml_overrides": {},
-                "placement_defs": [],
-                "placement_rules": [
-                    {
-                        "temp_range": (0.6, 1.0),
-                        "precip_range": (0.6, 1.0),
-                        "elevation_range": (0.0, 0.4),
-                        "weight": 1.0,
-                    },
-                ],
-            },
             "BONUS_COAL": {
                 "xml_overrides": {},
                 "placement_defs": [],
@@ -9923,7 +10102,7 @@ class TerrainMap:
                 ],
             },
             "BONUS_WHEAT": {
-                "xml_overrides": {},
+                "xml_overrides": {"iGroupRange": 1, "iGroupRand": 30},
                 "placement_defs": [],
                 "placement_rules": [
                     {
@@ -10070,10 +10249,479 @@ class TerrainMap:
                 "placement_rules": [
                     {
                         "biome_filter": [
-                            "tropical_ocean",
                             "temperate_ocean",
                             "polar_ocean",
                         ],
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            # === AGRICULTURE AND CROPS ===
+            "BONUS_POTATO": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.1, 0.7),
+                        "precip_range": (0.5, 1.0),
+                        "elevation_range": (0.1, 0.6),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_BARLEY": {
+                "xml_overrides": {"iGroupRange": 1, "iGroupRand": 30},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.1, 0.6),
+                        "precip_range": (0.2, 0.6),
+                        "elevation_range": (0.0, 0.5),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_FLAX": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.2, 0.7),
+                        "precip_range": (0.3, 0.8),
+                        "elevation_range": (0.0, 0.5),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_APPLE": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "temperate_forest",
+                            "mediterranean",
+                            "dry_conifer_forest",
+                        ],
+                        "elevation_range": (0.1, 0.6),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_LEMON": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["mediterranean"],
+                        "temp_range": (0.55, 0.85),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_OLIVES": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["mediterranean"],
+                        "precip_range": (0.2, 0.5),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_DATES": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {"biome_filter": ["hot_desert"], "riverside": True, "weight": 1.0},
+                ],
+            },
+            "BONUS_CANNABIS": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "temp_range": (0.4, 0.8),
+                        "precip_range": (0.4, 0.8),
+                        "elevation_range": (0.1, 0.6),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_COFFEE": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["tropical_jungle", "woodland_savanna"],
+                        "elevation_range": (0.4, 0.9),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_TEA": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["coastal_rainforest"],
+                        "elevation_range": (0.4, 0.9),
+                        "precip_range": (0.7, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_COTTON": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["savanna"],
+                        "riverside": True,
+                        "temp_range": (0.7, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_TOBACCO": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["savanna", "woodland_savanna"],
+                        "temp_range": (0.65, 1.0),
+                        "precip_range": (0.4, 0.8),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_CAMEL": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["hot_desert", "steppe"],
+                        "precip_range": (0.0, 0.4),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_BISON": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {"biome_filter": ["temperate_grassland", "steppe"], "weight": 1.0},
+                ],
+            },
+            "BONUS_GOAT": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["steppe", "mediterranean"],
+                        "elevation_range": (0.5, 1.0),
+                        "weight": 0.8,
+                    },
+                ],
+            },
+            "BONUS_BAMBOO": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["tropical_jungle", "coastal_rainforest"],
+                        "temp_range": (0.6, 1.0),
+                        "precip_range": (0.75, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_TIMBER": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "temperate_forest",
+                            "taiga",
+                            "dry_conifer_forest",
+                            "coastal_rainforest",
+                            "tropical_jungle",
+                            "woodland_savanna",
+                        ],
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_PAPYRUS": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "riverside": True,
+                        "temp_range": (0.6, 1.0),
+                        "precip_range": (0.3, 0.8),
+                        "elevation_range": (0.0, 0.3),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_COCOA": {
+                "xml_overrides": {"iMaxLatitude": 20},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["tropical_jungle"],
+                        "temp_range": (0.8, 1.0),
+                        "precip_range": (0.8, 1.0),
+                        "elevation_range": (0.05, 0.4),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_VANILLA": {
+                "xml_overrides": {"iMaxLatitude": 20},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["tropical_jungle", "woodland_savanna"],
+                        "temp_range": (0.8, 1.0),
+                        "precip_range": (0.7, 0.95),
+                        "elevation_range": (0.05, 0.5),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_ALOE": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["hot_desert", "savanna", "steppe"],
+                        "temp_range": (0.6, 1.0),
+                        "precip_range": (0.0, 0.4),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_MYRRH": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["savanna", "hot_desert", "steppe"],
+                        "temp_range": (0.7, 1.0),
+                        "precip_range": (0.0, 0.4),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_OPIUM": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["mediterranean", "steppe"],
+                        "temp_range": (0.2, 0.65),
+                        "precip_range": (0.1, 0.5),
+                        "elevation_range": (0.2, 0.8),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_GINSENG": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["temperate_forest"],
+                        "temp_range": (0.04, 0.4),
+                        "precip_range": (0.6, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_CHAMOMILE": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["temperate_grassland", "mediterranean"],
+                        "elevation_range": (0.1, 0.6),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_ECHINACEA": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["temperate_grassland", "temperate_forest"],
+                        "temp_range": (0.3, 0.8),
+                        "precip_range": (0.5, 0.9),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_MUREX": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {"biome_filter": ["tropical_coast"], "weight": 1.0},
+                ],
+            },
+            "BONUS_SHRIMP": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["tropical_coast", "temperate_coast"],
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_PEARLS": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["tropical_coast", "tropical_ocean"],
+                        "temp_range": (0.65, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_SALT": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["hot_desert", "tropical_coast"],
+                        "precip_range": (0.0, 0.3),
+                        "elevation_range": (0.0, 0.3),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_HOLYPLACE": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["steppe", "hot_desert", "mediterranean"],
+                        "elevation_range": (0.5, 1.0),
+                        "weight": 0.5,
+                    },
+                ],
+            },
+            "BONUS_TOURISM": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "tropical_coast",
+                            "mediterranean",
+                            "coastal_rainforest",
+                        ],
+                        "temp_range": (0.5, 1.0),
+                        "elevation_range": (0.0, 0.4),
+                        "weight": 0.8,
+                    },
+                ],
+            },
+            # === FUELS AND MINERALS ===
+            "BONUS_LEAD": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "boundary_range": (0.0, 0.4),
+                        "elevation_range": (0.2, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_OBSIDIAN": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "boundary_range": (0.0, 0.3),
+                        "elevation_range": (0.3, 1.0),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_FOSSILS": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["hot_desert", "steppe"],
+                        "elevation_range": (0.0, 0.3),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_ANCIENTTEMPLE": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["savanna", "hot_desert", "steppe"],
+                        "riverside": True,
+                        "weight": 0.5,
+                    },
+                ],
+            },
+            "BONUS_METHANE": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "elevation_range": (0.0, 0.25),
+                        "temp_range": (0.0, 0.6),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_THERMAL_VENT": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {"elevation_range": (0.0, 0.2), "weight": 1.0},
+                ],
+            },
+            # === MODERN AND INDUSTRIAL ===
+            "BONUS_RUBBER": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": ["tropical_jungle"],
+                        "temp_range": (0.8, 1.0),
+                        "precip_range": (0.7, 1.0),
+                        "elevation_range": (0.0, 0.3),
+                        "weight": 1.0,
+                    },
+                ],
+            },
+            "BONUS_BAUXITE": {
+                "xml_overrides": {},
+                "placement_defs": [],
+                "placement_rules": [
+                    {
+                        "biome_filter": [
+                            "tropical_jungle",
+                            "savanna",
+                            "woodland_savanna",
+                        ],
+                        "temp_range": (0.7, 1.0),
+                        "precip_range": (0.6, 1.0),
+                        "elevation_range": (0.1, 0.5),
                         "weight": 1.0,
                     },
                 ],
@@ -10354,6 +11002,9 @@ class TerrainMap:
         eligible_biomes = {}
         for biome_name, biome_def in self.biome_definitions.items():
             terrain = biome_def["terrain"]
+
+            if terrain == "TERRAIN_MARSH" and plot_type != PlotTypes.PLOT_LAND:
+                continue
 
             if is_water and not is_coast and terrain == "TERRAIN_OCEAN":
                 eligible_biomes[biome_name] = biome_def

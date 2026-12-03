@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -58,6 +59,21 @@ class FakePythonMgr(object):
 
 
 class ResourceTests(unittest.TestCase):
+    def test_comt_map_placed_bonuses_have_definitions(self):
+        path = os.path.join(REPO_ROOT, "examples", "comt", "CIV4BonusInfos.xml")
+        root = ET.parse(path).getroot()
+        terrain_map = object.__new__(TerrainMap)
+        terrain_map._generate_resource_definitions()
+        missing = []
+        for entry in root.iter():
+            if entry.tag.split("}")[-1] != "BonusInfo":
+                continue
+            fields = {child.tag.split("}")[-1]: child.text for child in entry}
+            if int(fields.get("iPlacementOrder") or -1) >= 0:
+                if fields.get("Type") not in terrain_map.resource_definitions:
+                    missing.append(fields.get("Type"))
+        self.assertEqual([], missing)
+
     def make_terrain_map(self, width=5, height=5):
         game_context = PlanetSim.CyGlobalContext()
         map_config = MapConfig(game_context, game_context.getMap())
@@ -488,7 +504,7 @@ class ResourceTests(unittest.TestCase):
                     ),
                 )
 
-    def test_unique_rule_blocks_cluster_placements(self):
+    def test_unique_rule_does_not_block_cluster_members(self):
         terrain_map = self.make_terrain_map(width=5, height=5)
         bonus_id = terrain_map.resources._get_bonus_id("BONUS_MARBLE")
         candidate_tiles = [12, 7, 11, 13, 17]
@@ -514,7 +530,7 @@ class ResourceTests(unittest.TestCase):
             terrain_map.resources._add_non_unique_bonus_type(resource_def)
 
         self.assertEqual(
-            [12],
+            [7, 11, 12, 13, 17],
             [
                 tile_index
                 for tile_index, placed_bonus in enumerate(

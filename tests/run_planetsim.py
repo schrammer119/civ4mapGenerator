@@ -28,6 +28,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
 from PlanetSim import *
+import CvPythonExtensions
 import PlanetSim
 
 # Game settings to test. Edit these and rerun. Choices must match PlanetSim.CUSTOM_MAP_OPTIONS.
@@ -144,7 +145,14 @@ parser.add_argument(
     action="store_true",
     help="Run generation checks without creating or displaying plots.",
 )
+parser.add_argument(
+    "--mod",
+    choices=("comt", "vanilla"),
+    default="comt",
+    help="XML set to load: comt (examples/comt, has marsh and islands) or vanilla.",
+)
 ARGS = parser.parse_args()
+CvPythonExtensions.XML_SUBDIR = "comt" if ARGS.mod == "comt" else ""
 
 
 def run_starting_plot_smoke_check(game_context, map_config, elevation_map, terrain_map):
@@ -505,14 +513,17 @@ print("-" * 55)
 
 # RFC 8-category land shares split across biomes (category totals match RFC)
 biome_targets = {
-    "hot_desert": 18.0,  # RFC desert
+    "hot_desert": 6.0,  # RFC desert 18.0 split evenly three ways
+    "dry_desert": 6.0,  # RFC desert split
+    "desert_scrub": 6.0,  # RFC desert split
     "tropical_jungle": 8.6,  # RFC grassland_forest
     "temperate_forest": 7.7,  # RFC grassland_forest
     "taiga": 4.6,  # RFC tundra_forest
     "tundra": 5.6,  # RFC tundra
     "savanna": 12.2,  # RFC plains
     "steppe": 7.1,  # RFC plains
-    "temperate_grassland": 15.5,  # RFC grassland
+    "temperate_grassland": 12.1,  # RFC grassland 15.5 minus marsh
+    "marsh": 3.4,  # RFC marsh (lumped into grassland by RFC)
     "mediterranean": 1.5,  # RFC plains_forest
     "coastal_rainforest": 4.5,  # RFC grassland_forest
     "woodland_savanna": 2.2,  # RFC plains_forest
@@ -596,6 +607,25 @@ if hasattr(terrain_map, "features") and terrain_map.features is not None:
         if x == FeatureTypes.FEATURE_FOREST
     ]
 
+PLOTTED_FEATURES = (
+    ("FEATURE_SWAMP", "Swamp", "d", "#6B8E23"),
+    ("FEATURE_SCRUB", "Scrub", "*", "#BDB76B"),
+    ("FEATURE_SAVANNA", "Savanna", "_", "#D2691E"),
+    ("FEATURE_HOTSPRINGS", "Hot Springs", "P", "#FF4500"),
+    ("FEATURE_ISLAND", "Island", "D", "#000080"),
+    ("FEATURE_ISLAND_NORTH", "North Island", "D", "#4682B4"),
+)
+extra_feature_tiles = {}
+
+if hasattr(terrain_map, "features") and terrain_map.features is not None:
+    for feature_name, label, _marker, _color in PLOTTED_FEATURES:
+        feature_id = game_context.getInfoTypeForString(feature_name)
+        extra_feature_tiles[label] = [
+            i
+            for i, x in enumerate(terrain_map.features.feature_map)
+            if feature_id != -1 and x == feature_id
+        ]
+
 if hasattr(terrain_map, "features") and terrain_map.features is not None:
     feature_counts = {
         "Ice": len(ice),
@@ -604,6 +634,9 @@ if hasattr(terrain_map, "features") and terrain_map.features is not None:
         "Flood Plains": len(flood_plains),
         "Forest": len(forest),
     }
+    feature_counts.update(
+        {label: len(tiles) for label, tiles in extra_feature_tiles.items()}
+    )
     print("\nFeature distribution:")
     total_land_tiles = sum(
         1 for p in elevation_map.plot_types if p != PlotTypes.PLOT_OCEAN
@@ -1017,6 +1050,8 @@ if ARGS.show:
         "polar_coast": "#B0C4DE",  # Light Steel Blue
         # Desert biomes
         "hot_desert": "#F4A460",  # Sandy Brown
+        "dry_desert": "#E9B872",  # Light Ochre
+        "desert_scrub": "#C8A46E",  # Tan
         # Plains biomes
         "steppe": "#DAA520",  # Goldenrod
         "savanna": "#D2691E",  # Chocolate
@@ -1025,6 +1060,7 @@ if ARGS.show:
         "woodland_savanna": "#DEB887",  # Burlywood
         # Grassland biomes
         "temperate_grassland": "#228B22",  # Forest Green
+        "marsh": "#3A7D6B",  # Teal Green
         "temperate_forest": "#006400",  # Dark Green
         "coastal_rainforest": "#2E8B57",  # Sea Green
         "tropical_jungle": "#32CD32",  # Lime Green
@@ -1322,30 +1358,37 @@ if ARGS.show:
 
     plt.tight_layout()
 
-    # Define terrain colors matching your specifications
-    terrain_colors = [
-        "#228B22",  # 0: TERRAIN_GRASS: Forest Green (lush grass)
-        "#D49C0E",  # 1: TERRAIN_PLAINS: Goldenrod (amber grain)
-        "#FFDE96",  # 2: TERRAIN_DESERT: Sandy Brown (sandy color)
-        "#708090",  # 3: TERRAIN_TUNDRA: Slate Gray (taiga-like gray/green)
-        "#FFFAFA",  # 4: TERRAIN_SNOW: Snow White
-        "#1D80DD",  # 5: TERRAIN_COAST: Sky Blue (light coastal blue)
-        "#191970",  # 6: TERRAIN_OCEAN: Midnight Blue (deep ocean blue)
-        "#696969",  # 7: TERRAIN_PEAK: Dim Gray (mountainy gray, shouldn't exist)
+    # Terrain colors keyed by name so mod terrain IDs (e.g. marsh) map correctly
+    terrain_styles = [
+        (name, label, color)
+        for name, label, color in (
+            ("TERRAIN_GRASS", "Grass", "#228B22"),
+            ("TERRAIN_PLAINS", "Plains", "#D49C0E"),
+            ("TERRAIN_DESERT", "Desert", "#FFDE96"),
+            ("TERRAIN_TUNDRA", "Tundra", "#708090"),
+            ("TERRAIN_SNOW", "Snow", "#FFFAFA"),
+            ("TERRAIN_MARSH", "Marsh", "#3A7D6B"),
+            ("TERRAIN_COAST", "Coast", "#1D80DD"),
+            ("TERRAIN_OCEAN", "Ocean", "#191970"),
+            ("TERRAIN_PEAK", "Peak", "#696969"),
+        )
+        if game_context.getInfoTypeForString(name) != -1
     ]
+    terrain_colors = [color for _name, _label, color in terrain_styles]
+    terrain_labels = [label for _name, label, _color in terrain_styles]
+    style_by_terrain_id = {
+        game_context.getInfoTypeForString(name): index
+        for index, (name, _label, _color) in enumerate(terrain_styles)
+    }
+    ocean_style = terrain_labels.index("Ocean")
 
     # Create custom colormap for terrain types
     terrain_cmap = mcolors.ListedColormap(terrain_colors)
 
-    # Create terrain array with data validation
-    # Handle any None/invalid values by converting to ocean (6)
+    # Create terrain array; unknown or invalid IDs are drawn as ocean
     clean_terrain = []
     for i, terrain in enumerate(terrain_map.terrain_map):
-        if terrain is None or terrain < 0 or terrain > 7:
-            # Default to ocean for invalid values
-            clean_terrain.append(6)
-        else:
-            clean_terrain.append(int(terrain))
+        clean_terrain.append(style_by_terrain_id.get(terrain, ocean_style))
 
     # Convert to numpy array and reshape to grid
     terrain_data = np.array(clean_terrain, dtype=np.int32).reshape(
@@ -1354,7 +1397,13 @@ if ARGS.show:
 
     # Create the plot
     fig, ax = plt.subplots(figsize=(12, 8))
-    p = ax.imshow(terrain_data, origin="lower", cmap=terrain_cmap, vmin=0, vmax=7)
+    p = ax.imshow(
+        terrain_data,
+        origin="lower",
+        cmap=terrain_cmap,
+        vmin=0,
+        vmax=len(terrain_colors) - 1,
+    )
 
     # Add plot type overlays for peaks and hills
     iPeaks = [
@@ -1447,6 +1496,21 @@ if ARGS.show:
             alpha=0.9,
             label="Oasis",
         )
+
+    for _feature_name, label, marker, color in PLOTTED_FEATURES:
+        tiles = extra_feature_tiles.get(label, [])
+        if tiles:
+            ax.plot(
+                [i % map_config.num_plots_x for i in tiles],
+                [i // map_config.num_plots_x for i in tiles],
+                linestyle="",
+                marker=marker,
+                mec=color,
+                mfc=color,
+                ms=4,
+                alpha=0.9,
+                label=label,
+            )
 
     if flood_plains:
         ax.plot(
@@ -1571,17 +1635,6 @@ if ARGS.show:
     legend_handles = []
 
     # Add terrain type patches
-    terrain_labels = [
-        "Grass",
-        "Plains",
-        "Desert",
-        "Tundra",
-        "Snow",
-        "Coast",
-        "Ocean",
-        "Peak",
-    ]
-
     for color, label in zip(terrain_colors, terrain_labels):
         legend_handles.append(mpatches.Patch(color=color, label=label))
 
@@ -1670,6 +1723,21 @@ if ARGS.show:
             )
         )
 
+    for _feature_name, label, marker, color in PLOTTED_FEATURES:
+        if extra_feature_tiles.get(label):
+            legend_handles.append(
+                mlines.Line2D(
+                    [],
+                    [],
+                    marker=marker,
+                    mec=color,
+                    mfc=color,
+                    markersize=5,
+                    linestyle="None",
+                    label=label,
+                )
+            )
+
     # Handle forest subtypes in legend
     if forest:
         if (
@@ -1755,8 +1823,10 @@ if ARGS.show:
         # Derive letter codes from the live BonusTypes enum rather than a drift-prone hard-coded table.
         bonus_name_by_id = dict(game_context.bonus_types.items())
         resource_letter_codes = {}
-        for bonus_id, bonus_name in sorted(bonus_name_by_id.items()):
-            if bonus_id > 0:
+        for bonus_id, bonus_name in sorted(
+            bonus_name_by_id.items(), key=lambda item: item[1]
+        ):
+            if bonus_id > 0 and bonus_name in terrain_map.resource_definitions:
                 base = bonus_name.replace("BONUS_", "")
                 code_length = 2
                 code = base[:code_length].upper()
@@ -1794,7 +1864,9 @@ if ARGS.show:
 
         resource_key_entries = [
             "%s = %s" % (resource_letter_codes[bonus_id], bonus_name)
-            for bonus_id, bonus_name in sorted(bonus_name_by_id.items())
+            for bonus_id, bonus_name in sorted(
+                bonus_name_by_id.items(), key=lambda item: item[1]
+            )
             if bonus_id in resource_letter_codes
         ]
         resource_key = "Bonus codes:\n" + "\n".join(resource_key_entries)

@@ -14,6 +14,9 @@ _.afterGeneration
 _.addLakes
 _.isNone
 
+# Mock switch read by CvPythonExtensions._xml_path_for().
+_.XML_SUBDIR
+
 # Pending: game-provided climate settings (CvClimateInfo). Remove when the climate TODO is done.
 _.desert_percent_change
 _.jungle_latitude

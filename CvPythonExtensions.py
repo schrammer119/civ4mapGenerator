@@ -131,9 +131,12 @@ def _tag_name(tag):
     return tag
 
 
+XML_SUBDIR = ""  # "comt" loads the COMT mod XML from examples/comt
+
+
 def _xml_path_for(filename):
     return os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "examples", filename)
+        os.path.join(os.path.dirname(__file__), "examples", XML_SUBDIR, filename)
     )
 
 
