@@ -7777,7 +7777,7 @@ class FeatureMap:
                             "TERRAIN_TUNDRA",
                         ],
                         "climate_requirements": {
-                            "precip_range": (0.5, 1.0),  # Moderate to high rainfall
+                            "precip_range": (0.65, 1.0),  # high rainfall
                         },
                         "plot_requirements": ["plot_flat"],  # Flat river areas
                         "placement_method": "clustered",
@@ -7793,9 +7793,9 @@ class FeatureMap:
                         "conditions": "terrain_match",
                         "terrain_filter": ["TERRAIN_DESERT"],
                         "placement_method": "scattered",
-                        "density": 0.1,  # 10% of desert tiles eligible
+                        "density": 0.04,  # 4% of desert tiles eligible
                         "cluster_size": 1,  # Single tile oases
-                        "min_distance": 3,  # Minimum 3 tiles apart
+                        "min_distance": 5,  # Minimum 3 tiles apart
                     },
                 ],
             },
