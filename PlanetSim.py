@@ -631,22 +631,25 @@ class MapConfig:
         self.starting_civilization_biases = {
             "CIVILIZATION_AMERICA": {"latitude": 40, "terrain": {"JUNGLE": -2}},
             "CIVILIZATION_ARABIA": {
-                "latitude": 0,
+                "latitude": 21,
                 "terrain": {"DESERT": 3, "JUNGLE": -2},
             },
             "CIVILIZATION_AZTEC": {
-                "latitude": 0,
-                "terrain": {"JUNGLE": 2},
+                "latitude": 19,
+                "terrain": {"JUNGLE": -2},
                 "bonuses": {"BONUS_INCENSE": 3},
+                "peaks": 2,
+                "lake": 2,
             },
             "CIVILIZATION_BABYLON": {
-                "latitude": 0,
+                "latitude": 33,
                 "terrain": {"DESERT": 1, "JUNGLE": -2},
+                "river": 2,
             },
             "CIVILIZATION_BYZANTIUM": {"latitude": 41, "terrain": {"JUNGLE": -2}},
             "CIVILIZATION_CARTHAGE": {
-                "latitude": 0,
-                "terrain": {"DESERT": 1, "JUNGLE": -2},
+                "latitude": 37,
+                "terrain": {"JUNGLE": -2},
                 "coast": 2,
             },
             "CIVILIZATION_CELT": {
@@ -655,9 +658,10 @@ class MapConfig:
             },
             "CIVILIZATION_CHINA": {"latitude": 35},
             "CIVILIZATION_EGYPT": {
-                "latitude": 0,
+                "latitude": 29,
                 "terrain": {"DESERT": 3, "JUNGLE": -2},
                 "bonuses": {"BONUS_STONE": 3, "BONUS_MARBLE": 3},
+                "river": 3,
             },
             "CIVILIZATION_ENGLAND": {
                 "latitude": 52,
@@ -666,7 +670,12 @@ class MapConfig:
                 "coast": 3,
                 "island": 3,
             },
-            "CIVILIZATION_ETHIOPIA": {"latitude": 0, "terrain": {"DESERT": 1}},
+            "CIVILIZATION_ETHIOPIA": {
+                "latitude": 14,
+                "terrain": {"DESERT": -1, "JUNGLE": -2},
+                "peaks": 2,
+                "island": -2,
+            },
             "CIVILIZATION_FRANCE": {
                 "latitude": 49,
                 "terrain": {"DESERT": -3, "JUNGLE": -2},
@@ -687,14 +696,15 @@ class MapConfig:
                 "terrain": {"DESERT": -3, "JUNGLE": -2},
             },
             "CIVILIZATION_INCA": {
-                "latitude": 0,
+                "latitude": 13,
+                "terrain": {"JUNGLE": -1},
                 "bonuses": {
                     "BONUS_INCENSE": 2,
                 },
                 "peaks": 3,
             },
             "CIVILIZATION_INDIA": {
-                "latitude": 0,
+                "latitude": 25,
                 "terrain": {"DESERT": -1, "JUNGLE": 2},
                 "bonuses": {"BONUS_COW": 3, "BONUS_IVORY": 3},
             },
@@ -706,13 +716,18 @@ class MapConfig:
                 "island": 3,
             },
             "CIVILIZATION_KHMER": {
-                "latitude": 0,
+                "latitude": 13,
                 "terrain": {"DESERT": -3, "JUNGLE": 2},
             },
             "CIVILIZATION_KOREA": {"latitude": 38, "terrain": {"DESERT": -2}},
-            "CIVILIZATION_MALI": {"latitude": 0, "terrain": {"DESERT": 3}},
+            "CIVILIZATION_MALI": {
+                "latitude": 13,
+                "terrain": {"DESERT": -1, "JUNGLE": -1},
+                "bonuses": {"BONUS_GOLD": 2},
+                "river": 2,
+            },
             "CIVILIZATION_MAYA": {
-                "latitude": 0,
+                "latitude": 17,
                 "terrain": {"DESERT": -2, "JUNGLE": 2},
                 "bonuses": {"BONUS_INCENSE": 3},
             },
@@ -723,8 +738,9 @@ class MapConfig:
             },
             "CIVILIZATION_NATIVE_AMERICA": {
                 "latitude": 46,
-                "terrain": {"JUNGLE": -2},
-                "bonuses": {"BONUS_INCENSE": 2},
+                "terrain": {"DESERT": -2, "TUNDRA": -1, "JUNGLE": -2},
+                "open_grassland": 2,
+                "island": -2,
             },
             "CIVILIZATION_NETHERLANDS": {
                 "latitude": 52,
@@ -736,7 +752,7 @@ class MapConfig:
                 "terrain": {"JUNGLE": -2},
             },
             "CIVILIZATION_PERSIA": {
-                "latitude": 0,
+                "latitude": 30,
                 "terrain": {"DESERT": 1, "JUNGLE": -2},
             },
             "CIVILIZATION_PORTUGAL": {
@@ -759,15 +775,16 @@ class MapConfig:
                 "coast": 1,
             },
             "CIVILIZATION_SUMERIA": {
-                "latitude": 0,
+                "latitude": 31,
                 "terrain": {"DESERT": 1, "JUNGLE": -2},
+                "river": 2,
             },
             "CIVILIZATION_VIKING": {
                 "latitude": 56,
-                "terrain": {"DESERT": -3, "TUNDRA": 3, "JUNGLE": -2},
+                "terrain": {"DESERT": -3, "JUNGLE": -2},
                 "coast": 3,
             },
-            "CIVILIZATION_ZULU": {"latitude": 0},
+            "CIVILIZATION_ZULU": {"latitude": 28},
         }
 
     def _load_xml_constraints(self):
@@ -10734,6 +10751,8 @@ class StartingPlotFinder:
         bonuses = {}
         flags = {"DESERT": False, "TUNDRA": False, "JUNGLE": False}
         peaks = False
+        lake = False
+        open_grassland_tiles = 0
         for dx, dy in self.map_config.starting_city_radius_offsets:
             neighbour_index = self.map_config.get_index_from_coords(x + dx, y + dy)
             if neighbour_index < 0:
@@ -10752,6 +10771,8 @@ class StartingPlotFinder:
                 score += self.map_config.starting_riverside_weight * weight
             if plot.isFreshWater() and not plot.isHills():
                 score += self.map_config.starting_freshwater_tile_weight * weight
+            if not lake and plot.isWater() and plot.isLake():
+                lake = True
 
             terrain_id = self.terrain_map.terrain_map[neighbour_index]
             terrain_name = self.map_config.get_terrain_string_from_id(terrain_id) or ""
@@ -10762,6 +10783,15 @@ class StartingPlotFinder:
             feature_name = self.map_config.get_feature_string_from_id(feature_id) or ""
             if "JUNGLE" in feature_name:
                 flags["JUNGLE"] = True
+            if (
+                ("GRASS" in terrain_name or "PLAINS" in terrain_name)
+                and "FOREST" not in feature_name
+                and "JUNGLE" not in feature_name
+                and not plot.isWater()
+                and not plot.isPeak()
+                and not plot.isHills()
+            ):
+                open_grassland_tiles += 1
 
             bonus_id = self._plot_bonus(plot, neighbour_index)
             if bonus_id is not None and bonus_id >= 0:
@@ -10777,6 +10807,10 @@ class StartingPlotFinder:
                     * weight
                 )
 
+        flags["LAKE"] = lake
+        flags["OPEN_GRASSLAND"] = float(open_grassland_tiles) / len(
+            self.map_config.starting_city_radius_offsets
+        )
         if center.isRiver():
             score += self.map_config.starting_river_weight
         elif center.isFreshWater():
@@ -10820,6 +10854,11 @@ class StartingPlotFinder:
         for terrain_name, weight in profile.get("terrain", {}).items():
             if flags.get(terrain_name, False):
                 score += weight * multiplier
+        score += (
+            profile.get("open_grassland", 0)
+            * multiplier
+            * flags.get("OPEN_GRASSLAND", 0)
+        )
         for bonus_name, weight in profile.get("bonuses", {}).items():
             bonus_id = self.bias_bonus_ids.get(bonus_name, -1)
             if bonus_id >= 0:
@@ -10828,8 +10867,14 @@ class StartingPlotFinder:
             score += profile["coast"] * multiplier
         if profile.get("peaks") and peaks:
             score += profile["peaks"] * multiplier
+        if profile.get("lake") and flags.get("LAKE", False):
+            score += profile["lake"] * multiplier
+        if profile.get("river") or profile.get("island"):
+            center = self.map.plotByIndex(tile_index)
+        if profile.get("river") and center.isRiver():
+            score += profile["river"] * multiplier
         if profile.get("island"):
-            area_size = self._area_size(self.map.plotByIndex(tile_index))
+            area_size = self._area_size(center)
             island_area_limit = max(
                 self.map_config.starting_island_min_area_size,
                 self.map_config.num_plots

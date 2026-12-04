@@ -1,4 +1,5 @@
 # pylint: disable=invalid-name  # fake Civ IV engine API mirrors game core names
+import math
 import unittest
 from types import SimpleNamespace
 
@@ -25,6 +26,7 @@ class FakePlot(object):
         self.hills = False
         self.river = False
         self.fresh_water = False
+        self.lake = False
         self.river_side = False
         self.bonus = -1
         self.yields = [0.0, 0.0, 0.0]
@@ -53,7 +55,7 @@ class FakePlot(object):
         return self.river_side
 
     def isLake(self):
-        return False
+        return self.lake
 
     def getBonusType(self, team_id=-1):
         return self.bonus
@@ -126,19 +128,31 @@ class FakeGlobalContext(object):
         self.names = {
             "TERRAIN_GRASS": 0,
             "TERRAIN_DESERT": 1,
+            "TERRAIN_PLAINS": 2,
             "FEATURE_JUNGLE": 0,
+            "FEATURE_FOREST": 1,
             "BONUS_IRON": 0,
             "BONUS_COW": 1,
             "BONUS_STONE": 2,
             "BONUS_COAL": 3,
+            "BONUS_HORSE": 4,
+            "BONUS_GOLD": 5,
             "CIVILIZATION_EGYPT": 100,
             "CIVILIZATION_UNKNOWN": 101,
+            "CIVILIZATION_AZTEC": 102,
+            "CIVILIZATION_BABYLON": 103,
+            "CIVILIZATION_MALI": 104,
+            "CIVILIZATION_SUMERIA": 105,
+            "CIVILIZATION_NATIVE_AMERICA": 106,
+            "CIVILIZATION_ETHIOPIA": 107,
         }
         self.bonus_infos = [
             FakeBonusInfo("BONUS_IRON", 7),
             FakeBonusInfo("BONUS_COW"),
             FakeBonusInfo("BONUS_STONE"),
             FakeBonusInfo("BONUS_COAL"),
+            FakeBonusInfo("BONUS_HORSE"),
+            FakeBonusInfo("BONUS_GOLD"),
         ]
 
     def getInfoTypeForString(self, name):
@@ -168,9 +182,11 @@ class StartingPlotFinderTests(unittest.TestCase):
         self.map_config.get_terrain_string_from_id = lambda terrain_id: {
             0: "TERRAIN_GRASS",
             1: "TERRAIN_DESERT",
+            2: "TERRAIN_PLAINS",
         }.get(terrain_id)
         self.map_config.get_feature_string_from_id = lambda feature_id: {
-            0: "FEATURE_JUNGLE"
+            0: "FEATURE_JUNGLE",
+            1: "FEATURE_FOREST",
         }.get(feature_id)
         self.elevation_map = type(
             "Elevation",
@@ -221,7 +237,14 @@ class StartingPlotFinderTests(unittest.TestCase):
             for weight_type in ("terrain", "bonuses"):
                 for weight in profile.get(weight_type, {}).values():
                     self.assertIsInstance(weight, int)
-            for weight_type in ("coast", "peaks", "island"):
+            for weight_type in (
+                "coast",
+                "peaks",
+                "island",
+                "river",
+                "lake",
+                "open_grassland",
+            ):
                 if weight_type in profile:
                     self.assertIsInstance(profile[weight_type], int)
 
@@ -293,7 +316,177 @@ class StartingPlotFinderTests(unittest.TestCase):
             egypt, center, base, bonuses, flags, peaks, set()
         )
 
-        self.assertEqual(50.0, score - base)
+        expected = 30.0 + 20.0 * math.exp(-((29.0 / 25.0) ** 2))
+        self.assertAlmostEqual(expected, score - base)
+
+    def test_historical_heartland_latitudes_and_regional_preferences(self):
+        self.make_finder()
+        biases = self.map_config.starting_civilization_biases
+        latitudes = {
+            "ARABIA": 21,
+            "AZTEC": 19,
+            "BABYLON": 33,
+            "CARTHAGE": 37,
+            "EGYPT": 29,
+            "ETHIOPIA": 14,
+            "INCA": 13,
+            "INDIA": 25,
+            "KHMER": 13,
+            "MALI": 13,
+            "MAYA": 17,
+            "PERSIA": 30,
+            "SUMERIA": 31,
+            "ZULU": 28,
+        }
+        for civilization, latitude in latitudes.items():
+            self.assertEqual(
+                latitude, biases["CIVILIZATION_" + civilization]["latitude"]
+            )
+        self.assertEqual(-2, biases["CIVILIZATION_AZTEC"]["terrain"]["JUNGLE"])
+        self.assertEqual(2, biases["CIVILIZATION_AZTEC"]["peaks"])
+        self.assertEqual(2, biases["CIVILIZATION_ETHIOPIA"]["peaks"])
+        self.assertEqual(-1, biases["CIVILIZATION_MALI"]["terrain"]["DESERT"])
+        self.assertEqual(2, biases["CIVILIZATION_MALI"]["bonuses"]["BONUS_GOLD"])
+        self.assertEqual(2, biases["CIVILIZATION_NATIVE_AMERICA"]["open_grassland"])
+        self.assertNotIn("TUNDRA", biases["CIVILIZATION_VIKING"]["terrain"])
+        self.assertNotIn("bonuses", biases["CIVILIZATION_NATIVE_AMERICA"])
+
+    def test_historical_water_preferences_use_center_plot_and_multiplier(self):
+        plots = self.make_finder()
+        center = self.map_config.get_index_from_coords(10, 8)
+        plot = plots[center]
+        for civilization, weight in (
+            ("EGYPT", 3),
+            ("BABYLON", 2),
+            ("MALI", 2),
+            ("SUMERIA", 2),
+        ):
+            player = FakePlayer(
+                0,
+                self.game_context.getInfoTypeForString("CIVILIZATION_" + civilization),
+            )
+            plot.river = False
+            without_river = self.finder._score_civilization(
+                player, center, 0, {}, {}, False, set()
+            )
+            plot.river = True
+            with_river = self.finder._score_civilization(
+                player, center, 0, {}, {}, False, set()
+            )
+            self.assertAlmostEqual(weight * 10.0, with_river - without_river)
+
+    def test_aztec_lake_preference_distinguishes_rivers_and_ocean(self):
+        plots = self.make_finder()
+        center = self.map_config.get_index_from_coords(10, 8)
+        aztec = FakePlayer(
+            0, self.game_context.getInfoTypeForString("CIVILIZATION_AZTEC")
+        )
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        without_lake = self.finder._score_civilization(
+            aztec, center, 0, bonuses, flags, peaks, set()
+        )
+        plots[center].river = True
+        plots[center].fresh_water = True
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        river = self.finder._score_civilization(
+            aztec, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertAlmostEqual(without_lake, river)
+
+        neighbour = self.map_config.get_index_from_coords(11, 8)
+        plots[neighbour].water = True
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        ocean = self.finder._score_civilization(
+            aztec, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertAlmostEqual(without_lake, ocean)
+        plots[neighbour].lake = True
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        with_lake = self.finder._score_civilization(
+            aztec, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertAlmostEqual(20.0, with_lake - without_lake)
+        self.map_config.starting_civilization_weight_multiplier = 0.0
+        self.assertEqual(
+            0.0,
+            self.finder._score_civilization(
+                aztec, center, 0, bonuses, flags, peaks, set()
+            ),
+        )
+
+    def test_mali_gold_rewards_visible_resources(self):
+        plots = self.make_finder()
+        center = self.map_config.get_index_from_coords(10, 8)
+        player = FakePlayer(
+            0, self.game_context.getInfoTypeForString("CIVILIZATION_MALI")
+        )
+        without_bonus = self.finder._score_civilization(
+            player, center, 0, {}, {}, False, set()
+        )
+        plots[center].bonus = self.game_context.getInfoTypeForString("BONUS_GOLD")
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        with_bonus = self.finder._score_civilization(
+            player, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertAlmostEqual(20.0, with_bonus - without_bonus)
+
+    def test_lakota_prefers_open_flat_grassland_and_plains_not_horses(self):
+        plots = self.make_finder()
+        center = self.map_config.get_index_from_coords(10, 8)
+        player = FakePlayer(
+            0, self.game_context.getInfoTypeForString("CIVILIZATION_NATIVE_AMERICA")
+        )
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        open_score = self.finder._score_civilization(
+            player, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertEqual(1.0, flags["OPEN_GRASSLAND"])
+        horse_score = self.finder._score_civilization(
+            player, center, 0, {4: 1}, flags, peaks, set()
+        )
+        self.assertEqual(open_score, horse_score)
+
+        indices = [
+            self.map_config.get_index_from_coords(10 + dx, 8 + dy)
+            for dx, dy in self.map_config.starting_city_radius_offsets
+        ]
+        self.terrain_map.terrain_map[indices[0]] = 2
+        self.terrain_map.features.feature_map[indices[1]] = 1
+        plots[indices[2]].hills = True
+        plots[indices[3]].peak = True
+        plots[indices[4]].water = True
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        changed_score = self.finder._score_civilization(
+            player, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertAlmostEqual(17.0 / 21.0, flags["OPEN_GRASSLAND"])
+        self.assertAlmostEqual(20.0 * 4.0 / 21.0, open_score - changed_score)
+
+    def test_ethiopian_highlands_penalize_jungle_desert_and_small_islands(self):
+        plots = self.make_finder()
+        center = self.map_config.get_index_from_coords(10, 8)
+        player = FakePlayer(
+            0, self.game_context.getInfoTypeForString("CIVILIZATION_ETHIOPIA")
+        )
+        clear = self.finder._score_civilization(player, center, 0, {}, {}, True, set())
+        jungle = self.finder._score_civilization(
+            player, center, 0, {}, {"JUNGLE": True}, True, set()
+        )
+        desert = self.finder._score_civilization(
+            player, center, 0, {}, {"DESERT": True}, True, set()
+        )
+        plots[center]._area.size = 1
+        island = self.finder._score_civilization(player, center, 0, {}, {}, True, set())
+        self.assertAlmostEqual(20.0, clear - jungle)
+        self.assertAlmostEqual(10.0, clear - desert)
+        self.assertAlmostEqual(20.0, clear - island)
+        self.map_config.starting_civilization_weight_multiplier = 0.0
+        self.assertEqual(
+            0.0,
+            self.finder._score_civilization(
+                player, center, 0, {}, {"JUNGLE": True}, True, set()
+            ),
+        )
 
     def test_assigns_human_first_and_keeps_starts_separated(self):
         ai = FakePlayer(0, 101)
