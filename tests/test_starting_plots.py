@@ -1,6 +1,8 @@
 # pylint: disable=invalid-name  # fake Civ IV engine API mirrors game core names
 import math
 import unittest
+import xml.etree.ElementTree as element_tree
+from pathlib import Path
 from types import SimpleNamespace
 
 from CvPythonExtensions import TeamTypes, YieldTypes
@@ -131,12 +133,14 @@ class FakeGlobalContext(object):
             "TERRAIN_PLAINS": 2,
             "FEATURE_JUNGLE": 0,
             "FEATURE_FOREST": 1,
+            "FEATURE_SAVANNA": 2,
             "BONUS_IRON": 0,
             "BONUS_COW": 1,
             "BONUS_STONE": 2,
             "BONUS_COAL": 3,
             "BONUS_HORSE": 4,
             "BONUS_GOLD": 5,
+            "BONUS_BISON": 6,
             "CIVILIZATION_EGYPT": 100,
             "CIVILIZATION_UNKNOWN": 101,
             "CIVILIZATION_AZTEC": 102,
@@ -145,6 +149,10 @@ class FakeGlobalContext(object):
             "CIVILIZATION_SUMERIA": 105,
             "CIVILIZATION_NATIVE_AMERICA": 106,
             "CIVILIZATION_ETHIOPIA": 107,
+            "CIVILIZATION_IROQUOIS": 108,
+            "CIVILIZATION_ASSYRIA": 109,
+            "CIVILIZATION_HITTITES": 110,
+            "CIVILIZATION_SIAM": 111,
         }
         self.bonus_infos = [
             FakeBonusInfo("BONUS_IRON", 7),
@@ -153,6 +161,7 @@ class FakeGlobalContext(object):
             FakeBonusInfo("BONUS_COAL"),
             FakeBonusInfo("BONUS_HORSE"),
             FakeBonusInfo("BONUS_GOLD"),
+            FakeBonusInfo("BONUS_BISON"),
         ]
 
     def getInfoTypeForString(self, name):
@@ -187,6 +196,7 @@ class StartingPlotFinderTests(unittest.TestCase):
         self.map_config.get_feature_string_from_id = lambda feature_id: {
             0: "FEATURE_JUNGLE",
             1: "FEATURE_FOREST",
+            2: "FEATURE_SAVANNA",
         }.get(feature_id)
         self.elevation_map = type(
             "Elevation",
@@ -349,7 +359,116 @@ class StartingPlotFinderTests(unittest.TestCase):
         self.assertEqual(2, biases["CIVILIZATION_MALI"]["bonuses"]["BONUS_GOLD"])
         self.assertEqual(2, biases["CIVILIZATION_NATIVE_AMERICA"]["open_grassland"])
         self.assertNotIn("TUNDRA", biases["CIVILIZATION_VIKING"]["terrain"])
-        self.assertNotIn("bonuses", biases["CIVILIZATION_NATIVE_AMERICA"])
+        self.assertEqual(
+            {"BONUS_BISON": 2}, biases["CIVILIZATION_NATIVE_AMERICA"]["bonuses"]
+        )
+
+    def test_comt_civilizations_have_regional_profiles(self):
+        self.make_finder()
+        biases = self.map_config.starting_civilization_biases
+        for civilization in ("ASSYRIA", "HITTITES", "IROQUOIS", "SIAM"):
+            self.assertIn("CIVILIZATION_" + civilization, biases)
+            self.assertIn("latitude", biases["CIVILIZATION_" + civilization])
+        self.assertEqual(2, biases["CIVILIZATION_IROQUOIS"]["terrain"]["FOREST"])
+        self.assertEqual(2, biases["CIVILIZATION_INCA"]["bonuses"]["BONUS_POTATO"])
+        self.assertEqual(2, biases["CIVILIZATION_MAYA"]["bonuses"]["BONUS_COCOA"])
+        self.assertEqual(2, biases["CIVILIZATION_GREECE"]["bonuses"]["BONUS_OLIVES"])
+
+    def test_comt_playable_civilizations_and_bonus_types_match_xml(self):
+        self.make_finder()
+        example_dir = Path(__file__).resolve().parents[1] / "examples" / "comt"
+        civilization_xml = element_tree.parse(example_dir / "CIV4CivilizationInfos.xml")
+        playable = set()
+        for node in civilization_xml.iter():
+            if node.tag.rsplit("}", 1)[-1] != "CivilizationInfo":
+                continue
+            fields = {child.tag.rsplit("}", 1)[-1]: child.text for child in node}
+            if fields.get("bPlayable") == "1" or fields.get("bAIPlayable") == "1":
+                playable.add(fields["Type"])
+        biases = self.map_config.starting_civilization_biases
+        self.assertTrue(playable)
+        self.assertEqual(set(), playable - set(biases))
+
+        bonus_xml = element_tree.parse(example_dir / "CIV4BonusInfos.xml")
+        bonus_types = {
+            node.text
+            for node in bonus_xml.iter()
+            if node.tag.rsplit("}", 1)[-1] == "Type"
+        }
+        referenced_bonuses = set()
+        for civilization in playable:
+            referenced_bonuses.update(biases[civilization].get("bonuses", {}))
+        self.assertEqual(set(), referenced_bonuses - bonus_types)
+
+    def test_iroquois_forest_and_lakota_bison_preferences(self):
+        plots = self.make_finder()
+        center = self.map_config.get_index_from_coords(10, 8)
+        iroquois = FakePlayer(0, 108)
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        without_forest = self.finder._score_civilization(
+            iroquois, center, 0, bonuses, flags, peaks, set()
+        )
+        self.terrain_map.features.feature_map[center] = 1
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        with_forest = self.finder._score_civilization(
+            iroquois, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertAlmostEqual(20.0, with_forest - without_forest)
+
+        lakota = FakePlayer(0, 106)
+        without_bison = self.finder._score_civilization(
+            lakota, center, 0, bonuses, flags, peaks, set()
+        )
+        plots[center].bonus = self.game_context.getInfoTypeForString("BONUS_BISON")
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        with_bison = self.finder._score_civilization(
+            lakota, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertAlmostEqual(20.0, with_bison - without_bison)
+        self.finder.bias_bonus_ids["BONUS_BISON"] = -1
+        missing_bison = self.finder._score_civilization(
+            lakota, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertAlmostEqual(without_bison, missing_bison)
+
+    def test_new_civilizations_score_distinct_regional_features(self):
+        plots = self.make_finder()
+        center = self.map_config.get_index_from_coords(10, 8)
+        for civilization, flags, peaks, river in (
+            ("ASSYRIA", {}, False, True),
+            ("HITTITES", {}, True, False),
+            ("SIAM", {"JUNGLE": True}, False, False),
+        ):
+            player = FakePlayer(
+                0,
+                self.game_context.getInfoTypeForString("CIVILIZATION_" + civilization),
+            )
+            plots[center].river = False
+            without_feature = self.finder._score_civilization(
+                player, center, 0, {}, {}, False, set()
+            )
+            plots[center].river = river
+            with_feature = self.finder._score_civilization(
+                player, center, 0, {}, flags, peaks, set()
+            )
+            self.assertAlmostEqual(20.0, with_feature - without_feature)
+
+    def test_mali_prefers_the_comt_savanna_feature(self):
+        self.make_finder()
+        center = self.map_config.get_index_from_coords(10, 8)
+        player = FakePlayer(
+            0, self.game_context.getInfoTypeForString("CIVILIZATION_MALI")
+        )
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        without_savanna = self.finder._score_civilization(
+            player, center, 0, bonuses, flags, peaks, set()
+        )
+        self.terrain_map.features.feature_map[center] = 2
+        _, bonuses, flags, peaks = self.finder._score_base_plot(center)
+        with_savanna = self.finder._score_civilization(
+            player, center, 0, bonuses, flags, peaks, set()
+        )
+        self.assertAlmostEqual(10.0, with_savanna - without_savanna)
 
     def test_historical_water_preferences_use_center_plot_and_multiplier(self):
         plots = self.make_finder()

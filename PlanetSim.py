@@ -632,6 +632,12 @@ class MapConfig:
                 "latitude": 21,
                 "terrain": {"DESERT": 3, "JUNGLE": -2},
             },
+            "CIVILIZATION_ASSYRIA": {
+                "latitude": 36,
+                "terrain": {"JUNGLE": -2},
+                "bonuses": {"BONUS_BARLEY": 2},
+                "river": 2,
+            },
             "CIVILIZATION_AZTEC": {
                 "latitude": 19,
                 "terrain": {"JUNGLE": -2},
@@ -686,7 +692,14 @@ class MapConfig:
             "CIVILIZATION_GREECE": {
                 "latitude": 38,
                 "terrain": {"JUNGLE": -2},
+                "bonuses": {"BONUS_OLIVES": 2},
                 "coast": 2,
+                "peaks": 2,
+            },
+            "CIVILIZATION_HITTITES": {
+                "latitude": 40,
+                "terrain": {"JUNGLE": -2},
+                "bonuses": {"BONUS_BARLEY": 2},
                 "peaks": 2,
             },
             "CIVILIZATION_HOLY_ROMAN": {
@@ -698,6 +711,7 @@ class MapConfig:
                 "terrain": {"JUNGLE": -1},
                 "bonuses": {
                     "BONUS_INCENSE": 2,
+                    "BONUS_POTATO": 2,
                 },
                 "peaks": 3,
             },
@@ -705,6 +719,12 @@ class MapConfig:
                 "latitude": 25,
                 "terrain": {"DESERT": -1, "JUNGLE": 2},
                 "bonuses": {"BONUS_COW": 3, "BONUS_IVORY": 3},
+            },
+            "CIVILIZATION_IROQUOIS": {
+                "latitude": 43,
+                "terrain": {"DESERT": -2, "JUNGLE": -2, "FOREST": 2},
+                "bonuses": {"BONUS_CORN": 2},
+                "lake": 1,
             },
             "CIVILIZATION_JAPAN": {
                 "latitude": 36,
@@ -720,14 +740,14 @@ class MapConfig:
             "CIVILIZATION_KOREA": {"latitude": 38, "terrain": {"DESERT": -2}},
             "CIVILIZATION_MALI": {
                 "latitude": 13,
-                "terrain": {"DESERT": -1, "JUNGLE": -1},
+                "terrain": {"DESERT": -1, "JUNGLE": -1, "SAVANNA": 1},
                 "bonuses": {"BONUS_GOLD": 2},
                 "river": 2,
             },
             "CIVILIZATION_MAYA": {
                 "latitude": 17,
                 "terrain": {"DESERT": -2, "JUNGLE": 2},
-                "bonuses": {"BONUS_INCENSE": 3},
+                "bonuses": {"BONUS_INCENSE": 3, "BONUS_COCOA": 2},
             },
             "CIVILIZATION_MONGOL": {
                 "latitude": 47,
@@ -737,6 +757,7 @@ class MapConfig:
             "CIVILIZATION_NATIVE_AMERICA": {
                 "latitude": 46,
                 "terrain": {"DESERT": -2, "TUNDRA": -1, "JUNGLE": -2},
+                "bonuses": {"BONUS_BISON": 2},
                 "open_grassland": 2,
                 "island": -2,
             },
@@ -767,6 +788,12 @@ class MapConfig:
                 "latitude": 56,
                 "terrain": {"DESERT": -3, "TUNDRA": 1, "JUNGLE": -2},
             },
+            "CIVILIZATION_SIAM": {
+                "latitude": 14,
+                "terrain": {"DESERT": -3, "JUNGLE": 2},
+                "bonuses": {"BONUS_RICE": 2},
+                "river": 2,
+            },
             "CIVILIZATION_SPAIN": {
                 "latitude": 41,
                 "terrain": {"DESERT": -1, "JUNGLE": -2},
@@ -782,7 +809,7 @@ class MapConfig:
                 "terrain": {"DESERT": -3, "JUNGLE": -2},
                 "coast": 3,
             },
-            "CIVILIZATION_ZULU": {"latitude": 28},
+            "CIVILIZATION_ZULU": {"latitude": 28, "terrain": {"SAVANNA": 1}},
         }
 
     def _load_xml_constraints(self):
@@ -11401,7 +11428,13 @@ class StartingPlotFinder:
 
         score = 0.0
         bonuses = {}
-        flags = {"DESERT": False, "TUNDRA": False, "JUNGLE": False}
+        flags = {
+            "DESERT": False,
+            "TUNDRA": False,
+            "JUNGLE": False,
+            "FOREST": False,
+            "SAVANNA": False,
+        }
         peaks = False
         lake = False
         open_grassland_tiles = 0
@@ -11433,8 +11466,9 @@ class StartingPlotFinder:
                     flags[terrain_name_part] = True
             feature_id = self.terrain_map.features.feature_map[neighbour_index]
             feature_name = self.map_config.get_feature_string_from_id(feature_id) or ""
-            if "JUNGLE" in feature_name:
-                flags["JUNGLE"] = True
+            for feature_name_part in flags:
+                if feature_name_part in feature_name:
+                    flags[feature_name_part] = True
             if (
                 ("GRASS" in terrain_name or "PLAINS" in terrain_name)
                 and "FOREST" not in feature_name
