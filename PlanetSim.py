@@ -618,8 +618,7 @@ class MapConfig:
         self.starting_riverside_weight = 1.0
         self.starting_freshwater_tile_weight = 1.0
         self.starting_min_distance = 10.0
-        self.starting_island_min_area_size = 12
-        self.starting_island_area_divisor = 20
+        self.starting_min_area_size = 12
         custom_map_options = getattr(self, "custom_map_options", [1, 1, 1, 1, 1])
         if custom_map_options[2]:
             self.starting_civilization_weight_multiplier = 10.0
@@ -10746,6 +10745,8 @@ class StartingPlotFinder:
         center = self.map.plotByIndex(tile_index)
         if center.isWater() or center.isPeak():
             return None
+        if self._area_size(center) < self.map_config.starting_min_area_size:
+            return None
 
         score = 0.0
         bonuses = {}
@@ -10875,13 +10876,11 @@ class StartingPlotFinder:
             score += profile["river"] * multiplier
         if profile.get("island"):
             area_size = self._area_size(center)
-            island_area_limit = max(
-                self.map_config.starting_island_min_area_size,
-                self.map_config.num_plots
-                // self.map_config.starting_island_area_divisor,
-            )
-            if area_size and area_size <= island_area_limit:
+            min_area_size = self.map_config.starting_min_area_size
+            if min_area_size <= area_size <= 2 * min_area_size:
                 score += profile["island"] * multiplier
+            elif 2 * min_area_size < area_size <= 3 * min_area_size:
+                score += profile["island"] * multiplier * 0.5
         for bonus_id in revealed_bonuses:
             score += self.map_config.starting_revealed_bonus_weight * bonuses.get(
                 bonus_id, 0

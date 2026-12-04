@@ -475,11 +475,22 @@ class StartingPlotFinderTests(unittest.TestCase):
         desert = self.finder._score_civilization(
             player, center, 0, {}, {"DESERT": True}, True, set()
         )
-        plots[center]._area.size = 1
+        min_area = self.map_config.starting_min_area_size
+        plots[center]._area.size = min_area
         island = self.finder._score_civilization(player, center, 0, {}, {}, True, set())
+        plots[center]._area.size = 3 * min_area
+        half_island = self.finder._score_civilization(
+            player, center, 0, {}, {}, True, set()
+        )
+        plots[center]._area.size = 3 * min_area + 1
+        far_island = self.finder._score_civilization(
+            player, center, 0, {}, {}, True, set()
+        )
         self.assertAlmostEqual(20.0, clear - jungle)
         self.assertAlmostEqual(10.0, clear - desert)
         self.assertAlmostEqual(20.0, clear - island)
+        self.assertAlmostEqual(10.0, clear - half_island)
+        self.assertAlmostEqual(clear, far_island)
         self.map_config.starting_civilization_weight_multiplier = 0.0
         self.assertEqual(
             0.0,
@@ -487,6 +498,15 @@ class StartingPlotFinderTests(unittest.TestCase):
                 player, center, 0, {}, {"JUNGLE": True}, True, set()
             ),
         )
+
+    def test_start_candidates_require_minimum_area(self):
+        plots = self.make_finder()
+        center = self.map_config.get_index_from_coords(10, 8)
+        min_area = self.map_config.starting_min_area_size
+        plots[center]._area.size = min_area - 1
+        self.assertIsNone(self.finder._score_base_plot(center))
+        plots[center]._area.size = min_area
+        self.assertIsNotNone(self.finder._score_base_plot(center))
 
     def test_assigns_human_first_and_keeps_starts_separated(self):
         ai = FakePlayer(0, 101)
