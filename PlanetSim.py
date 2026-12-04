@@ -7809,8 +7809,8 @@ class FeatureMap:
             "temperate_coast": "FEATURE_ISLAND",
             "polar_coast": "FEATURE_ISLAND_NORTH",
         }
-        self.island_base_probability = 0.04
-        self.island_bridge_probability = 0.22
+        self.island_base_probability = 0.02
+        self.island_bridge_probability = 0.12
         self.secondary_features = {
             "flood_plains": {
                 "base_feature": "FEATURE_FLOOD_PLAINS",
@@ -7858,7 +7858,7 @@ class FeatureMap:
                         "biome_filter": ["temperate_coast"],
                         "terrain_filter": ["TERRAIN_COAST"],
                         "placement_method": "scattered",
-                        "density": 0.03,
+                        "density": 0.02,
                         "cluster_size": 1,
                         "min_distance": 3,
                     },
@@ -9437,7 +9437,7 @@ class TerrainMap:
                 "terrain": "TERRAIN_COAST",
                 "feature": {
                     "type": "FEATURE_CORALREEF",
-                    "coverage": 0.2,
+                    "coverage": 0.08,
                     "placement_rules": {},
                 },
                 "temp_range": (0.60, 1.00),
@@ -9457,7 +9457,7 @@ class TerrainMap:
                 "terrain": "TERRAIN_COAST",
                 "feature": {
                     "type": "FEATURE_KELP",
-                    "coverage": 0.25,
+                    "coverage": 0.08,
                     "placement_rules": {},
                 },
                 "temp_range": (0.05, 0.65),
